@@ -495,3 +495,51 @@ dialog.drive-dialog {
   border: 1px solid rgba(46, 229, 157, 0.35);
   color: var(--ok);
 }
+
+/* ============================================================
+   DEV PACK: SMART PLAYLISTS, COLLAGE STUDIO, VAULT PIN
+   ============================================================ */
+dialog.collage-dialog {
+  max-width: min(860px, 95vw);
+  max-height: 88dvh;
+}
+.collage-preview-wrap {
+  display: grid;
+  place-items: center;
+  padding: 10px;
+  border-radius: 16px;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid var(--stroke);
+}
+.collage-preview-wrap canvas {
+  max-width: 100%;
+  max-height: 52dvh;
+  width: auto;
+  height: auto;
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+}
+.vault-pin-box {
+  margin-top: 14px;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.vault-pin-box.show { display: flex; }
+.vault-pin-input {
+  width: 190px;
+  height: 40px;
+  text-align: center;
+  letter-spacing: 0.35em;
+  font-size: 18px;
+  font-weight: 800;
+  border-radius: 12px;
+  border: 1px solid var(--stroke-strong);
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  outline: none;
+}
+.vault-pin-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.vault-err { font-size: 12px; color: var(--danger); min-height: 16px; }
+

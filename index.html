@@ -286,6 +286,7 @@
           <button class="btn sm" id="batchTagBtn" type="button" title="Tag selected"># Tag</button>
           <button class="btn sm" id="batchAlbumBtn" type="button" title="Add selected to album">Album</button>
           <button class="btn sm" id="batchSlideBtn" type="button" title="Slideshow selected">▶ Play</button>
+          <button class="btn sm" id="batchCollageBtn" type="button" title="Build photo collage from selected">Collage</button>
           <button class="btn sm ok" id="batchZipBtn" type="button" title="Export selected as ZIP archive">ZIP</button>
           <button class="btn sm" id="batchHideBtn" type="button" title="Toggle soft-hide on selected">Hide</button>
           <button class="btn sm danger" id="batchDeleteBtn" type="button" title="Delete selected">Delete</button>
@@ -695,6 +696,7 @@
         <svg class="ic sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         <input class="search-input" id="groupSearchInput" type="search" placeholder="Filter groups…" aria-label="Filter groups" />
       </div>
+      <button class="btn sm ok" id="newSmartPlaylistBtn" type="button">+ Smart Rule</button>
       <select class="select-pill" id="groupModeSelect" aria-label="Grouping strategy">
         <option value="smart">Smart Series</option>
         <option value="folder">Subfolders</option>
@@ -820,6 +822,30 @@
 
     <div class="setting-row">
       <div>
+        <label for="optSoundscape">Ambient Cinema Soundscape</label>
+        <small>Zero-asset Web Audio background ambience for Slideshow &amp; Living Wall</small>
+      </div>
+      <select class="select-pill" id="optSoundscape">
+        <option value="off">Off</option>
+        <option value="rain">Warm Rain</option>
+        <option value="space">Deep Space</option>
+        <option value="lofi">Lo-Fi Vinyl</option>
+      </select>
+    </div>
+
+    <div class="setting-row">
+      <div>
+        <label>Privacy Vault PIN Lock</label>
+        <small id="vaultPinStatus">No PIN set (1-click unlock)</small>
+      </div>
+      <div style="display:flex;gap:6px;">
+        <button class="btn sm" id="setVaultPinBtn" type="button">Set PIN</button>
+        <button class="btn sm danger" id="clearVaultPinBtn" type="button" style="display:none">Remove</button>
+      </div>
+    </div>
+
+    <div class="setting-row">
+      <div>
         <label>Curation Backup &amp; Restore</label>
         <small>Export or import favorites, star ratings, tags, albums &amp; notes as JSON</small>
       </div>
@@ -939,6 +965,12 @@
       <option value="1300">Pulse (1.3s)</option>
       <option value="0">Paused</option>
     </select>
+    <select class="select-pill" id="wallSoundSelect" aria-label="Ambient soundscape">
+      <option value="off">🔇 Quiet</option>
+      <option value="rain">🌧 Rain</option>
+      <option value="space">🌌 Space</option>
+      <option value="lofi">📻 Lo-Fi</option>
+    </select>
     <button class="btn sm ok" id="wallShuffleBtn" type="button">Shuffle All</button>
     <button class="btn sm" id="wallCinemaBtn" type="button" title="Dim toolbar">Cinema</button>
   </div>
@@ -982,12 +1014,109 @@
   </div>
 </div>
 
+<!-- SMART PLAYLIST BUILDER DIALOG -->
+<dialog id="smartPlaylistDialog" closedby="any" aria-labelledby="smartPlaylistTitle">
+  <div class="dlg-head">
+    <div>
+      <h1 id="smartPlaylistTitle">New Smart Playlist</h1>
+      <p>Auto-updates dynamically whenever your library or ratings change</p>
+    </div>
+    <form method="dialog">
+      <button class="btn sm ghost" value="close" aria-label="Close">Close</button>
+    </form>
+  </div>
+  <div class="dlg-body">
+    <input class="mini-input" id="spNameInput" type="text" placeholder="Playlist name (e.g. 5★ Warm Portraits)" />
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+      <select class="select-pill" id="spTypeSelect" aria-label="Media type">
+        <option value="any">Any Type</option>
+        <option value="image">Photos Only</option>
+        <option value="gif">GIFs Only</option>
+        <option value="video">Videos Only</option>
+        <option value="motion">Videos + GIFs</option>
+      </select>
+      <select class="select-pill" id="spRatingSelect" aria-label="Minimum rating">
+        <option value="0">Any ★ Rating</option>
+        <option value="5">5★ Only</option>
+        <option value="4">4★+</option>
+        <option value="3">3★+</option>
+        <option value="1">1★+</option>
+      </select>
+      <select class="select-pill" id="spMoodSelect" aria-label="Color mood">
+        <option value="">Any Color Mood</option>
+        <option value="warm">Warm</option>
+        <option value="cool">Cool</option>
+        <option value="vibrant">Vibrant</option>
+        <option value="dark">Dark / Moody</option>
+        <option value="mono">Monochrome</option>
+      </select>
+      <input class="mini-input" id="spMinMbInput" type="number" min="0" step="0.5" placeholder="Min size MB (optional)" />
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+      <input class="mini-input" id="spTagInput" list="allTagsDatalist" placeholder="Required #tag (optional)" />
+      <input class="mini-input" id="spQueryInput" type="text" placeholder="Filename contains (optional)" />
+    </div>
+    <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);cursor:pointer;">
+      <input type="checkbox" id="spFavOnlyChk" />
+      Favorites ♥ only
+    </label>
+  </div>
+  <div class="dlg-foot">
+    <button class="btn ghost" id="spCancelBtn" type="button">Cancel</button>
+    <button class="btn primary" id="spSaveBtn" type="button">Create Smart Playlist</button>
+  </div>
+</dialog>
+
+<!-- COLLAGE & CONTACT SHEET STUDIO DIALOG -->
+<dialog class="collage-dialog" id="collageDialog" closedby="any" aria-labelledby="collageDialogTitle">
+  <div class="dlg-head">
+    <div>
+      <h1 id="collageDialogTitle">Collage &amp; Contact Sheet Studio</h1>
+      <p id="collageSub">High-resolution composite export</p>
+    </div>
+    <form method="dialog">
+      <button class="btn sm ghost" value="close" aria-label="Close">Close</button>
+    </form>
+  </div>
+  <div class="dlg-body">
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+      <select class="select-pill" id="collageLayoutSelect" aria-label="Collage layout">
+        <option value="2x2">2 × 2 Grid (4)</option>
+        <option value="hero3">Hero + 3 Strip (4)</option>
+        <option value="3x2">3 × 2 Sheet (6)</option>
+        <option value="3x3">3 × 3 Sheet (9)</option>
+      </select>
+      <select class="select-pill" id="collageBgSelect" aria-label="Background theme">
+        <option value="#07080d">Obsidian Dark</option>
+        <option value="#000000">Pure OLED Black</option>
+        <option value="#f8fafc">Gallery White</option>
+      </select>
+      <label style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);cursor:pointer;">
+        <input type="checkbox" id="collageLabelsChk" />
+        Filename Labels
+      </label>
+      <div class="spacer"></div>
+      <button class="btn sm" id="collageShuffleBtn" type="button">Shuffle</button>
+      <button class="btn sm primary" id="collageSaveJpgBtn" type="button">Save JPG</button>
+      <button class="btn sm ok" id="collageSavePngBtn" type="button">Save PNG</button>
+    </div>
+    <div class="collage-preview-wrap">
+      <canvas id="collageCanvas" width="1200" height="1200"></canvas>
+    </div>
+  </div>
+</dialog>
+
 <!-- PRIVACY CURTAIN -->
 <div class="privacy-curtain" id="privacyCurtain" role="button" tabindex="0" aria-label="Privacy blur active. Click or press B to resume">
-  <div class="privacy-card">
+  <div class="privacy-card" id="privacyCard">
     <svg class="ic lg" style="width:36px;height:36px;color:var(--accent)" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-    <h2>Privacy Shield Active</h2>
-    <p>Click anywhere or press <b>B</b> to resume</p>
+    <h2 id="privacyTitle">Privacy Shield Active</h2>
+    <p id="privacyHint">Click anywhere or press <b>B</b> to resume</p>
+    <div class="vault-pin-box" id="vaultPinBox">
+      <input class="vault-pin-input" id="vaultPinInput" type="password" inputmode="numeric" maxlength="8" placeholder="••••" aria-label="Enter Privacy Vault PIN" autocomplete="off" />
+      <button class="btn primary sm" id="vaultUnlockBtn" type="button">Unlock Vault</button>
+      <div class="vault-err" id="vaultPinErr"></div>
+    </div>
   </div>
 </div>
 

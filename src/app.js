@@ -23,6 +23,15 @@ import {
   hydrateCurationMap, persistCurationBatch,
   hydrateMetaMap, persistMetaBatch
 } from "./storage.js";
+import { loadSmartPlaylists, saveCustomSmartPlaylists, runSmartPlaylist } from "./smartPlaylists.js";
+import { renderCollageCanvas } from "./collage.js";
+import { readExifFromFile } from "./exif.js";
+import { AmbientSoundscape } from "./ambientAudio.js";
+import { createVaultRecord, verifyPinAgainstRecord, loadVaultRecord, saveVaultRecord, isValidPin } from "./vault.js";
+
+const soundscape = new AmbientSoundscape();
+let smartPlaylists = loadSmartPlaylists();
+let vaultRecord = loadVaultRecord();
 
 const $ = (id) => document.getElementById(id);
 
@@ -485,10 +494,18 @@ function buildGroups() {
   }
 
   const albumGroups = [...albumMap.values()].sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: "base" }));
+  const smartGroups = smartPlaylists.map((sp) => ({
+    key: `smart:${sp.id}`,
+    label: `⚡ ${sp.name}`,
+    indices: runSmartPlaylist(state.items, sp, { getCur, favorites, metaMap }),
+    isSmart: true,
+    smartId: sp.id
+  }));
   const customGroups = [...map.values()];
 
   state.groups = [
     { key: "__ALL__", label: "All Media", indices: allIndices, isVirtual: true },
+    ...smartGroups,
     ...albumGroups,
     ...customGroups
   ];
@@ -935,9 +952,11 @@ function renderGroupsDialog() {
     sub.className = "group-row-sub";
     sub.textContent = g.isVirtual
       ? "Complete library"
-      : g.isAlbum
-        ? "Custom Album"
-        : (prefs.groupMode === "folder" && state.hasSubfolders ? "Folder" : "Auto-detected series");
+      : g.isSmart
+        ? "Smart Dynamic Playlist"
+        : g.isAlbum
+          ? "Custom Album"
+          : (prefs.groupMode === "folder" && state.hasSubfolders ? "Folder" : "Auto-detected series");
     main.append(nm, sub);
 
     const cnt = document.createElement("span");
@@ -1933,6 +1952,11 @@ async function updateInfoPanel() {
   if (it.size == null) {
     await ensureItemFile(it);
   }
+  // Parse real binary EXIF camera metadata once per JPEG
+  if (it._exif === undefined && /\.jpe?g$/i.test(it.name || "")) {
+    const f = it.file || (it.handle ? await ensureItemFile(it) : null);
+    it._exif = f ? await readExifFromFile(f) : null;
+  }
 
   // Sync curation controls (stars, tags, albums, note, hide) & palette
   syncCurationPanel(it);
@@ -1951,6 +1975,14 @@ async function updateInfoPanel() {
     ["Modified", it.mtime ? new Date(it.mtime).toLocaleString() : "—"],
     ["Position", `${(state.idx + 1).toLocaleString()} of ${state.activeList.length.toLocaleString()}`]
   ];
+  if (it._exif) {
+    const ex = it._exif;
+    const cam = [ex.make, ex.model].filter(Boolean).join(" ").trim();
+    if (cam) rows.push(["Camera", cam]);
+    if (ex.dateTaken) rows.push(["Date Taken", ex.dateTaken]);
+    const exp = [ex.focalLength, ex.aperture, ex.shutter, ex.iso].filter(Boolean).join(" • ");
+    if (exp) rows.push(["Exposure", exp]);
+  }
 
   infoList.innerHTML = "";
   for (const [k, v] of rows) {
@@ -1988,11 +2020,30 @@ function applyVisualAdjustments() {
 }
 
 // ---------- Privacy Blur ----------
+function syncVaultUI() {
+  const locked = !!vaultRecord;
+  $("vaultPinStatus").textContent = locked ? "PIN enabled (SHA-256 protected)" : "No PIN set (1-click unlock)";
+  $("setVaultPinBtn").textContent = locked ? "Change PIN" : "Set PIN";
+  $("clearVaultPinBtn").style.display = locked ? "inline-flex" : "none";
+}
+
 function setPrivacyBlur(on) {
   privacyCurtain.classList.toggle("show", on);
+  const hasPin = !!vaultRecord;
+  $("vaultPinBox").classList.toggle("show", on && hasPin);
+  $("privacyTitle").textContent = hasPin ? "Vault Locked" : "Privacy Shield Active";
+  $("privacyHint").innerHTML = hasPin
+    ? "Enter your Privacy PIN to resume"
+    : "Click anywhere or press <b>B</b> to resume";
+  $("vaultPinErr").textContent = "";
+  $("vaultPinInput").value = "";
+
   if (on) {
     pauseActiveVideo();
     stopSlideshow();
+    soundscape.stop();
+    $("optSoundscape").value = "off";
+    $("wallSoundSelect").value = "off";
     if (wallState.open) {
       clearInterval(wallState.timer);
       $("livingWall").querySelectorAll("video").forEach((v) => v.pause());
@@ -2000,6 +2051,7 @@ function setPrivacyBlur(on) {
     if (triage.open) {
       $("triageOverlay").querySelectorAll("video").forEach((v) => v.pause());
     }
+    if (hasPin) requestAnimationFrame(() => $("vaultPinInput").focus());
   } else if (wallState.open) {
     restartWallTimer();
   }
@@ -2640,15 +2692,64 @@ $("clearFavsBtn").addEventListener("click", () => {
   ping("Favorites cleared");
 });
 
-// Privacy Shield
+// Privacy Shield & Vault PIN Unlock
+async function attemptVaultUnlock() {
+  if (!vaultRecord) { setPrivacyBlur(false); return; }
+  const pin = $("vaultPinInput").value.trim();
+  const ok = await verifyPinAgainstRecord(pin, vaultRecord);
+  if (ok) {
+    setPrivacyBlur(false);
+    ping("Vault unlocked");
+  } else {
+    $("vaultPinErr").textContent = "Incorrect PIN — try again";
+    $("vaultPinInput").value = "";
+    $("vaultPinInput").focus();
+  }
+}
+
 $("privacyBtnTop").addEventListener("click", () => setPrivacyBlur(true));
 $("privacyBtnViewer").addEventListener("click", () => setPrivacyBlur(true));
-privacyCurtain.addEventListener("click", () => setPrivacyBlur(false));
+privacyCurtain.addEventListener("click", (e) => {
+  if (vaultRecord) {
+    if (!e.target.closest("#vaultPinBox")) $("vaultPinInput").focus();
+    return;
+  }
+  setPrivacyBlur(false);
+});
+$("vaultUnlockBtn").addEventListener("click", (e) => { e.stopPropagation(); attemptVaultUnlock(); });
+$("vaultPinInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); attemptVaultUnlock(); }
+});
 privacyCurtain.addEventListener("keydown", (e) => {
+  if (vaultRecord) return;
   if (e.key === "Enter" || e.key === " " || e.key.toLowerCase() === "b" || e.key === "Escape") {
     e.preventDefault();
     setPrivacyBlur(false);
   }
+});
+
+$("setVaultPinBtn").addEventListener("click", async () => {
+  const pin = window.prompt("Enter a 4–8 digit Privacy Vault PIN:");
+  if (!pin) return;
+  if (!isValidPin(pin.trim())) { ping("PIN must be 4 to 8 digits"); return; }
+  const confirmPin = window.prompt("Confirm your Privacy Vault PIN:");
+  if (confirmPin !== pin) { ping("PINs did not match"); return; }
+  vaultRecord = await createVaultRecord(pin.trim());
+  saveVaultRecord(vaultRecord);
+  syncVaultUI();
+  ping("Privacy Vault PIN enabled 🔒");
+});
+$("clearVaultPinBtn").addEventListener("click", async () => {
+  if (!vaultRecord) return;
+  const curPin = window.prompt("Enter current Privacy PIN to remove lock:");
+  if (!curPin || !(await verifyPinAgainstRecord(curPin.trim(), vaultRecord))) {
+    ping("Incorrect PIN — lock kept active");
+    return;
+  }
+  vaultRecord = null;
+  saveVaultRecord(null);
+  syncVaultUI();
+  ping("Privacy Vault PIN removed");
 });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && prefs.autoBlur && state.items.length) {
@@ -6039,10 +6140,154 @@ $("driveRefreshFolderBtn").addEventListener("click", () => {
   }
 });
 
-// Register ALL commands (including Google Drive) into Command Palette
+// ============================================================
+// DEV PACK CONTROLLERS: SMART PLAYLISTS, COLLAGE STUDIO, AMBIENT SOUNDSCAPE
+// ============================================================
+const smartPlaylistDialog = $("smartPlaylistDialog");
+const collageDialog = $("collageDialog");
+let collageItems = [];
+
+$("newSmartPlaylistBtn").addEventListener("click", () => {
+  $("spNameInput").value = "";
+  $("spTypeSelect").value = "any";
+  $("spRatingSelect").value = "0";
+  $("spMoodSelect").value = "";
+  $("spMinMbInput").value = "";
+  $("spTagInput").value = "";
+  $("spQueryInput").value = "";
+  $("spFavOnlyChk").checked = false;
+  smartPlaylistDialog.showModal();
+  requestAnimationFrame(() => $("spNameInput").focus());
+});
+$("spCancelBtn").addEventListener("click", () => smartPlaylistDialog.close());
+$("spSaveBtn").addEventListener("click", () => {
+  const name = $("spNameInput").value.trim();
+  if (!name) { ping("Give your Smart Playlist a name"); return; }
+  const sp = {
+    id: "sp_" + Date.now(),
+    name,
+    builtin: false,
+    rules: {
+      type: $("spTypeSelect").value,
+      minRating: Number($("spRatingSelect").value) || 0,
+      onlyFav: $("spFavOnlyChk").checked,
+      mood: $("spMoodSelect").value,
+      minMB: Number($("spMinMbInput").value) || 0,
+      tag: $("spTagInput").value.trim().replace(/^#+/, ""),
+      query: $("spQueryInput").value.trim()
+    }
+  };
+  smartPlaylists.push(sp);
+  saveCustomSmartPlaylists(smartPlaylists);
+  smartPlaylistDialog.close();
+  buildGroups();
+  if (groupsDialog.open) renderGroupsDialog();
+  state.activeGroupKey = `smart:${sp.id}`;
+  rebuildActiveList(false);
+  ping(`Created Smart Playlist "⚡ ${name}"`);
+});
+
+// Collage & Contact Sheet Studio
+async function renderActiveCollage(forExport = false) {
+  const layout = $("collageLayoutSelect").value;
+  const bg = $("collageBgSelect").value;
+  const showLabels = $("collageLabelsChk").checked;
+  const need = layout === "3x3" ? 9 : layout === "3x2" ? 6 : 4;
+  const subset = collageItems.slice(0, need);
+  $("collageSub").textContent = `${subset.length} photo${subset.length === 1 ? "" : "s"} • ${layout.toUpperCase()}`;
+
+  const loaded = await Promise.all(subset.map(async (it) => {
+    const url = await getItemUrl(it, { fullRes: forExport || it.source === "gdrive" });
+    if (!url) return { img: null, label: it.name };
+    const img = await loadImageBitmapForHash(url);
+    return { img, label: it.name };
+  }));
+
+  const targetCanvas = forExport ? document.createElement("canvas") : $("collageCanvas");
+  const dim = forExport ? 2400 : 1000;
+  const height = layout === "3x2" ? Math.round(dim * 0.68) : dim;
+  renderCollageCanvas({
+    canvas: targetCanvas,
+    images: loaded,
+    layout,
+    width: dim,
+    height,
+    gap: forExport ? 24 : 12,
+    radius: forExport ? 24 : 12,
+    bg,
+    showLabels
+  });
+  return targetCanvas;
+}
+
+async function openCollageStudio(items) {
+  const photos = (items || []).filter((it) => it && !it.deleted && it.type !== "video");
+  if (photos.length < 2) { ping("Select or load at least 2 photos for a collage"); return; }
+  collageItems = photos.slice(0, 9);
+  if (collageItems.length >= 9) $("collageLayoutSelect").value = "3x3";
+  else if (collageItems.length >= 6) $("collageLayoutSelect").value = "3x2";
+  else $("collageLayoutSelect").value = "2x2";
+  collageDialog.showModal();
+  await renderActiveCollage(false);
+}
+
+$("batchCollageBtn").addEventListener("click", () => openCollageStudio(getSelectedItems()));
+$("collageLayoutSelect").addEventListener("change", () => renderActiveCollage(false));
+$("collageBgSelect").addEventListener("change", () => renderActiveCollage(false));
+$("collageLabelsChk").addEventListener("change", () => renderActiveCollage(false));
+$("collageShuffleBtn").addEventListener("click", () => {
+  for (let i = collageItems.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [collageItems[i], collageItems[j]] = [collageItems[j], collageItems[i]];
+  }
+  renderActiveCollage(false);
+});
+async function saveCollage(mime) {
+  ping("Rendering high-res collage…");
+  const c = await renderActiveCollage(true);
+  const ext = mime === "image/png" ? "png" : "jpg";
+  c.toBlob((blob) => {
+    if (!blob) { ping("Collage export failed"); return; }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `prismview-collage-${new Date().toISOString().slice(0, 10)}.${ext}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    ping(`Saved ${c.width}×${c.height} collage ${ext.toUpperCase()}`);
+  }, mime, mime === "image/jpeg" ? 0.92 : undefined);
+}
+$("collageSaveJpgBtn").addEventListener("click", () => saveCollage("image/jpeg"));
+$("collageSavePngBtn").addEventListener("click", () => saveCollage("image/png"));
+
+// Ambient Soundscape sync between Settings & Living Wall
+function setAmbientSoundscape(mode) {
+  const actual = soundscape.start(mode);
+  $("optSoundscape").value = actual;
+  $("wallSoundSelect").value = actual;
+  if (actual !== "off") ping(`Ambient Soundscape: ${actual}`);
+}
+$("optSoundscape").addEventListener("change", (e) => setAmbientSoundscape(e.target.value));
+$("wallSoundSelect").addEventListener("change", (e) => setAmbientSoundscape(e.target.value));
+
+// Register ALL commands (including Google Drive + Dev Pack) into Command Palette
 window.__pvExtraCommands = () => [
   { title: "Connect Google Drive (1 TB • Data-Saver)", sub: "Stream cloud folders with 0 MB phone storage", kbd: "", run: openDriveDialog },
   ...(driveState.activeFolderId ? [{ title: "Sync Curation to Google Drive", sub: "Upload favorites, ratings, tags & albums JSON", kbd: "", run: pushDriveCuration }] : []),
+  { title: "New Smart Dynamic Playlist", sub: "Create auto-updating rules playlist (rating/type/mood/size)", kbd: "", run: () => $("newSmartPlaylistBtn").click() },
+  { title: "Open Collage & Contact Sheet Studio", sub: "Build high-res 2×2 / 3×2 / 3×3 / Hero+3 collages", kbd: "Shift+C", run: () => {
+    const pick = [];
+    for (let i = 0; i < Math.min(9, state.activeList.length); i++) {
+      const it = state.items[state.activeList[(state.idx + i) % state.activeList.length]];
+      if (it && it.type !== "video") pick.push(it);
+    }
+    openCollageStudio(pick);
+  } },
+  { title: "Ambient Soundscape: Warm Rain", sub: "Toggle synthesized rain ambience", kbd: "", run: () => setAmbientSoundscape(soundscape.mode === "rain" ? "off" : "rain") },
+  { title: "Ambient Soundscape: Deep Space", sub: "Toggle synthesized ambient drone", kbd: "", run: () => setAmbientSoundscape(soundscape.mode === "space" ? "off" : "space") },
+  { title: "Configure Privacy Vault PIN Lock", sub: "Protect Privacy Shield with SHA-256 PIN", kbd: "", run: () => $("setVaultPinBtn").click() },
   { title: "Launch Living Wall (Multi-Pane Mosaic)", sub: "4/6/9-pane or Hero+4 breathing wall of photos & videos", kbd: "Shift+W", run: openLivingWall },
   { title: "Start Flow Triage (Physics Swipe Deck)", sub: "Rapid swipe/keyboard curation with Undo & Sound FX", kbd: "G", run: openFlowTriage },
   { title: "Visual Twin Radar — More Like This", sub: "Find visually & color-harmonically matching images", kbd: "E", run: () => { if (state.screen === "viewer") toggleVisualTwins(); } },
@@ -6072,7 +6317,7 @@ window.addEventListener("keydown", (e) => {
   const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 
   if (privacyCurtain.classList.contains("show")) {
-    if (e.key.toLowerCase() === "b" || e.key === "Escape") {
+    if (!vaultRecord && (e.key.toLowerCase() === "b" || e.key === "Escape")) {
       e.preventDefault();
       setPrivacyBlur(false);
     }
@@ -6084,7 +6329,7 @@ window.addEventListener("keydown", (e) => {
     return;
   }
 
-  if (groupsDialog.open || settingsDialog.open || shortcutsDialog.open || cmdDialog.open || deleteDialog.open || dupDialog.open || analyticsDialog.open || driveDialog.open) return;
+  if (groupsDialog.open || settingsDialog.open || shortcutsDialog.open || cmdDialog.open || deleteDialog.open || dupDialog.open || analyticsDialog.open || driveDialog.open || smartPlaylistDialog.open || collageDialog.open) return;
 
   const k = e.key.toLowerCase();
   if (k === "b") { e.preventDefault(); setPrivacyBlur(true); return; }
@@ -6111,8 +6356,18 @@ window.addEventListener("keydown", (e) => {
     return;
   }
 
-  // Global launchers for Living Wall (Shift+W) & Flow Triage (G)
+  // Global launchers for Living Wall (Shift+W), Collage (Shift+C) & Flow Triage (G)
   if (e.shiftKey && k === "w" && state.items.length) { e.preventDefault(); openLivingWall(); return; }
+  if (e.shiftKey && k === "c" && state.items.length) {
+    e.preventDefault();
+    const pick = [];
+    for (let i = 0; i < Math.min(9, state.activeList.length); i++) {
+      const it = state.items[state.activeList[(state.idx + i) % state.activeList.length]];
+      if (it && it.type !== "video") pick.push(it);
+    }
+    openCollageStudio(pick);
+    return;
+  }
   if (k === "g" && state.items.length) { e.preventDefault(); openFlowTriage(); return; }
 
   if (state.screen === "gallery") {
@@ -6233,6 +6488,7 @@ async function init() {
   refreshTagAndAlbumSelectors();
   applyPrefsToUI();
   applyVisualAdjustments();
+  syncVaultUI();
   showScreen("home", false);
 
   // Check 18+ gate
