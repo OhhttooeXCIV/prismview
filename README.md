@@ -15,6 +15,7 @@ A 100% local, zero-dependency, single-file HTML media studio built to browse, zo
 - **Pro Video Studio**: Frame-by-frame stepping (`,` / `.`), A–B segment looping (`[` / `]` / `\`), full-res PNG frame snapshot (`Shift+S`), playback speed, and Picture-in-Picture (`P`).
 - **Studio Adjustments, Crop & Bake Export**: 6 cinema presets, brightness/contrast/saturation/warmth/hue/vignette, fine straighten (`-15°..+15°`), interactive rule-of-thirds crop box with aspect locks, and full-res JPG/PNG export.
 - **Library Analytics, Smart Timeline & Session Resume**: SVG media breakdown charts, auto-extracted Year-Month timeline filtering, 1-click folder reconnect, and automatic per-folder session resume.
+- **Google Drive Cloud Connect (1 TB+ • Data-Saver)**: Stream huge folders directly from your Google Drive with **0 MB phone storage**, 20 KB grid thumbnails, on-demand full-res zoom upgrade, Drive Trash support, and automatic `prismview-curation.json` sync across PC & phone.
 - **Privacy Shield (`B`)**: Instant full-screen blur + video pause, with optional auto-blur on tab switch.
 
 ## Usage

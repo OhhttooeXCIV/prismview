@@ -2628,6 +2628,60 @@
     .triage-act.star { color: #ffd166; border-color: rgba(255,209,102,0.5); background: rgba(255,209,102,0.14); }
     .triage-act.hide { color: #ff8a65; border-color: rgba(255,138,101,0.5); background: rgba(255,138,101,0.14); }
     .triage-act.undo { width: 44px; height: 44px; font-size: 16px; }
+
+    /* ============================================================
+       GOOGLE DRIVE CLOUD CONNECT
+       ============================================================ */
+    dialog.drive-dialog {
+      max-width: min(640px, 95vw);
+      max-height: 86dvh;
+    }
+    .drive-folder-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 280px;
+      overflow-y: auto;
+      padding: 4px 2px;
+    }
+    .drive-folder-row {
+      width: 100%;
+      border: 1px solid var(--stroke);
+      background: rgba(255, 255, 255, 0.045);
+      border-radius: 12px;
+      padding: 9px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      cursor: pointer;
+      text-align: left;
+      transition: background 0.14s ease, border-color 0.14s ease;
+    }
+    .drive-folder-row:hover {
+      background: var(--accent-soft);
+      border-color: rgba(110, 168, 255, 0.4);
+    }
+    .drive-crumb {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .drive-pill-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 750;
+      background: rgba(46, 229, 157, 0.14);
+      border: 1px solid rgba(46, 229, 157, 0.35);
+      color: var(--ok);
+    }
   </style>
 </head>
 
@@ -2652,6 +2706,13 @@
       <button class="btn sm hide-sm" id="cmdBtnTop" type="button" title="Command Palette (Ctrl+K)">
         <svg class="ic sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         <span>Ctrl+K</span>
+      </button>
+      <button class="btn sm ok" id="driveSyncTopBtn" type="button" style="display:none" title="Sync favorites, ratings, tags &amp; albums to Google Drive">
+        <span>☁ Sync</span>
+      </button>
+      <button class="btn sm" id="driveBtnTop" type="button" title="Connect 1 TB Google Drive (Data-Saver)">
+        <svg class="ic sm" viewBox="0 0 24 24"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg>
+        <span class="hide-sm">Drive</span>
       </button>
       <button class="btn primary sm" id="scanBtn" type="button" title="Select a folder (recursive)">
         <svg class="ic sm" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
@@ -2712,6 +2773,10 @@
             <button class="btn primary" id="scanCta" type="button">
               <svg class="ic" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
               Open Media Folder
+            </button>
+            <button class="btn ok" id="driveCta" type="button">
+              <svg class="ic" viewBox="0 0 24 24"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg>
+              Connect Google Drive
             </button>
             <button class="btn" id="fallbackCta" type="button">
               <svg class="ic" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
@@ -3392,6 +3457,14 @@
 
     <div class="setting-row">
       <div>
+        <label for="optDataSaver">Google Drive Data-Saver Mode</label>
+        <small>Uses 20 KB thumbnails in gallery &amp; loads HD originals only when you zoom in</small>
+      </div>
+      <input class="switch" type="checkbox" id="optDataSaver" />
+    </div>
+
+    <div class="setting-row">
+      <div>
         <label for="optAutoBlur">Auto Privacy Blur on Tab Switch</label>
         <small>Instantly blurs the screen if you switch windows or tabs</small>
       </div>
@@ -3607,6 +3680,78 @@
   </div>
 </dialog>
 
+<!-- GOOGLE DRIVE CONNECT DIALOG -->
+<dialog class="drive-dialog" id="driveDialog" closedby="any" aria-labelledby="driveDialogTitle">
+  <div class="dlg-head">
+    <div>
+      <h1 id="driveDialogTitle">Connect Google Drive</h1>
+      <p id="driveDialogSub">Stream 50+ GB directly from your Drive with zero phone storage used</p>
+    </div>
+    <form method="dialog">
+      <button class="btn sm ghost" value="close" aria-label="Close Google Drive dialog">Close</button>
+    </form>
+  </div>
+  <div class="dlg-body">
+    <div style="display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:14px;background:rgba(255,255,255,0.04);border:1px solid var(--stroke);">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <label for="driveClientIdInput" style="font-size:12.5px;font-weight:750;">Google OAuth Client ID</label>
+        <span class="drive-pill-badge" id="driveAuthBadge" style="display:none">✓ Connected</span>
+      </div>
+      <input class="mini-input" id="driveClientIdInput" type="text" placeholder="1234567890-xxxx.apps.googleusercontent.com" autocomplete="off" />
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--muted);">
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+          <input type="checkbox" id="driveWriteScopeChk" checked />
+          Allow Trash delete &amp; Curation JSON sync
+        </label>
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+          <input type="checkbox" id="driveDataSaverChk" checked />
+          Data-Saver (95% less data)
+        </label>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
+        <button class="btn primary sm" id="driveSignInBtn" type="button">Sign in with Google</button>
+        <button class="btn ok sm" id="driveQuickLastBtn" type="button" style="display:none">⚡ Open Last Drive Folder</button>
+        <button class="btn sm ghost" id="driveSignOutBtn" type="button" style="display:none">Sign Out</button>
+      </div>
+    </div>
+
+    <div id="driveBrowserSection" style="display:none;flex-direction:column;gap:10px;">
+      <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;">
+        <input class="mini-input" id="driveFolderUrlInput" type="text" placeholder="Or paste a Google Drive folder URL / ID…" style="flex:1" />
+        <button class="btn sm ok" id="driveOpenUrlBtn" type="button">Open Folder</button>
+      </div>
+
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <div class="drive-crumb" id="driveCrumb">My Drive</div>
+        <div style="display:flex;gap:6px;">
+          <button class="btn sm" id="driveUpBtn" type="button" disabled>↑ Up</button>
+          <button class="btn sm primary" id="driveOpenCurrentBtn" type="button">Open This Folder</button>
+        </div>
+      </div>
+
+      <div class="drive-folder-list" id="driveFolderList"></div>
+
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-top:6px;border-top:1px solid var(--stroke);">
+        <span id="driveCacheNote" style="font-size:11.5px;color:var(--muted);">Tip: Folder lists cache locally for instant mobile reopening.</span>
+        <div style="display:flex;gap:6px;">
+          <button class="btn sm" id="driveRefreshFolderBtn" type="button" style="display:none">↻ Rescan Drive</button>
+          <button class="btn sm ok" id="driveSyncNowBtn" type="button" style="display:none">☁ Sync Curation</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="scan-progress" id="driveScanProgress">
+      <div class="scan-progress-head">
+        <span id="driveScanText">Listing Google Drive…</span>
+        <span id="driveScanPct">0%</span>
+      </div>
+      <div class="progress-track">
+        <div class="progress-bar" id="driveScanBar"></div>
+      </div>
+    </div>
+  </div>
+</dialog>
+
 <!-- ANALYTICS DASHBOARD MODAL DIALOG -->
 <dialog class="analytics-dialog" id="analyticsDialog" closedby="any" aria-labelledby="analyticsDialogTitle">
   <div class="dlg-head">
@@ -3740,6 +3885,7 @@
     kenBurns: false,
     videoAuto: true,
     autoBlur: false,
+    dataSaver: true,
     layout: "grid", // grid | masonry
     density: 1, // 0=compact, 1=normal, 2=large
     gridRatio: "3 / 4",
@@ -4143,11 +4289,42 @@
       item.mtime = f.lastModified;
       return f;
     }
+    if (item.source === "gdrive" && item.driveId) {
+      const blob = await fetchDriveMediaBlob(item);
+      if (!blob) return null;
+      return new File([blob], item.name, { type: blob.type || item.mimeType || "application/octet-stream", lastModified: item.mtime || Date.now() });
+    }
     return null;
   }
 
-  async function getItemUrl(item) {
+  function resizeDriveThumb(thumbUrl, maxDim) {
+    if (!thumbUrl) return null;
+    return thumbUrl.replace(/=s\d+(-[a-z]+)?$/i, `=s${maxDim}`);
+  }
+
+  async function getItemThumbUrl(item) {
     if (!item) return null;
+    if (item.source === "gdrive") {
+      if (item.url && urlLRU.has(item.id)) return item.url;
+      if (prefs.dataSaver && item.driveThumb) {
+        return resizeDriveThumb(item.driveThumb, 360);
+      }
+      if (item.driveThumb && item.type === "video") {
+        return resizeDriveThumb(item.driveThumb, 420);
+      }
+    }
+    return getItemUrl(item);
+  }
+
+  async function getItemUrl(item, opts = {}) {
+    if (!item) return null;
+    const wantFull = !!opts.fullRes;
+
+    // For Google Drive photos in Data-Saver mode, serve crisp ~150KB screen preview until user zooms in!
+    if (item.source === "gdrive" && !wantFull && prefs.dataSaver && item.type === "image" && item.driveThumb && !(item.url && urlLRU.has(item.id))) {
+      return resizeDriveThumb(item.driveThumb, 1600);
+    }
+
     if (item.url && urlLRU.has(item.id)) {
       const entry = urlLRU.get(item.id);
       urlLRU.delete(item.id);
@@ -4158,6 +4335,20 @@
 
     item._urlPromise = (async () => {
       try {
+        if (item.source === "gdrive" && item.driveId) {
+          if (item.type === "video" && prefs.dataSaver && item.size > 150 * 1024 * 1024 && !item._confirmedLarge) {
+            const ok = window.confirm(`"${item.name}" is ${fmtBytes(item.size)}. Stream full video over network?`);
+            if (!ok) return null;
+            item._confirmedLarge = true;
+          }
+          const blob = await fetchDriveMediaBlob(item);
+          if (!blob) return null;
+          const url = URL.createObjectURL(blob);
+          item.url = url;
+          urlLRU.set(item.id, { item, url });
+          evictLRUIfNeeded();
+          return url;
+        }
         const f = await ensureItemFile(item);
         if (!f) return null;
         const url = URL.createObjectURL(f);
@@ -4211,6 +4402,8 @@
     $("optKenBurns").checked = !!prefs.kenBurns;
     $("optVideoAuto").checked = !!prefs.videoAuto;
     $("optAutoBlur").checked = !!prefs.autoBlur;
+    $("optDataSaver").checked = !!prefs.dataSaver;
+    $("driveDataSaverChk").checked = !!prefs.dataSaver;
     $("optGridRatio").value = prefs.gridRatio;
 
     filmstrip.classList.toggle("hidden", !prefs.filmstrip);
@@ -4514,17 +4707,33 @@
     if (!mediaEl) return;
     if (mediaEl.dataset.loadedUrl && mediaEl.dataset.loadedUrl === item.url && item.url) return;
 
-    const url = await getItemUrl(item);
+    const url = await getItemThumbUrl(item);
     if (!url || !tile.isConnected) return;
 
     mediaEl.dataset.loadedUrl = url;
     if (item.type === "video") {
-      if (mediaEl.src !== url) mediaEl.src = url;
-      tile.classList.add("loaded");
+      if (item.source === "gdrive" && url.startsWith("http")) {
+        // Show Drive's lightweight video poster thumbnail in gallery (zero video data downloaded while scrolling!)
+        mediaEl.poster = url;
+        tile.classList.add("loaded");
+      } else {
+        if (mediaEl.src !== url) mediaEl.src = url;
+        tile.classList.add("loaded");
+      }
     } else {
+      mediaEl.referrerPolicy = "no-referrer";
+      mediaEl.onerror = async () => {
+        if (item.source === "gdrive" && !mediaEl.dataset.fbTried) {
+          mediaEl.dataset.fbTried = "1";
+          const fb = await getItemUrl(item, { fullRes: true });
+          if (fb && mediaEl.isConnected) mediaEl.src = fb;
+        }
+      };
       mediaEl.onload = () => {
-        item.w = mediaEl.naturalWidth || item.w;
-        item.h = mediaEl.naturalHeight || item.h;
+        if (item.source !== "gdrive" || !prefs.dataSaver) {
+          item.w = mediaEl.naturalWidth || item.w;
+          item.h = mediaEl.naturalHeight || item.h;
+        }
         tile.classList.add("loaded");
       };
       if (mediaEl.src !== url) mediaEl.src = url;
@@ -4922,6 +5131,16 @@
 
     updateMinimap();
     updateViewerMeta();
+
+    // Auto-upgrade Google Drive Data-Saver preview to full lossless original when zooming in!
+    const curIt = currentItem();
+    if (
+      curIt && curIt.source === "gdrive" && curIt.type === "image" &&
+      prefs.dataSaver && !curIt._hdUpgrading && !(curIt.url && urlLRU.has(curIt.id)) &&
+      state.scale > state.fitScale * 1.65
+    ) {
+      upgradeCurrentDriveImageToFullRes(curIt);
+    }
   }
 
   function animateTransformTo(targetScale, targetTx, targetTy, duration = 230) {
@@ -5545,9 +5764,17 @@
       const img = document.createElement("img");
       img.className = "stage-media";
       img.style.visibility = "hidden";
+      img.referrerPolicy = "no-referrer";
       img.alt = it.name;
       img.decoding = "async";
       img.loading = "eager";
+
+      img.onerror = async () => {
+        if (token !== state.viewerLoadToken || it.source !== "gdrive" || img.dataset.fbTried) return;
+        img.dataset.fbTried = "1";
+        const fb = await getItemUrl(it, { fullRes: true });
+        if (fb && token === state.viewerLoadToken) img.src = fb;
+      };
 
       const onReady = () => {
         if (token !== state.viewerLoadToken) return;
@@ -5647,9 +5874,10 @@
       } else {
         const img = document.createElement("img");
         img.alt = "";
+        img.referrerPolicy = "no-referrer";
         img.decoding = "async";
         btn.appendChild(img);
-        getItemUrl(it).then((u) => { if (u && img.isConnected) img.src = u; });
+        getItemThumbUrl(it).then((u) => { if (u && img.isConnected) img.src = u; });
       }
 
       btn.addEventListener("click", (e) => {
@@ -5911,11 +6139,15 @@
         handle: r.handle || null,
         parentHandle: r.parentHandle || null,
         file: r.file || null,
+        source: r.source || "local",
+        driveId: r.driveId || null,
+        driveThumb: r.driveThumb || null,
+        mimeType: r.mimeType || "",
         folderKey: extractFolderKey(rel),
         seriesKey: extractSeriesStem(r.name),
         url: null,
-        w: 0,
-        h: 0,
+        w: r.w || 0,
+        h: r.h || 0,
         deleted: false
       });
     }
@@ -6450,7 +6682,7 @@
   $("downloadItemBtn").addEventListener("click", async () => {
     const it = currentItem();
     if (!it) return;
-    const url = await getItemUrl(it);
+    const url = await getItemUrl(it, { fullRes: true });
     if (!url) return;
     const a = document.createElement("a");
     a.href = url;
@@ -6481,6 +6713,12 @@
   $("optKenBurns").addEventListener("change", (e) => { prefs.kenBurns = e.target.checked; savePrefs(); });
   $("optVideoAuto").addEventListener("change", (e) => { prefs.videoAuto = e.target.checked; savePrefs(); });
   $("optAutoBlur").addEventListener("change", (e) => { prefs.autoBlur = e.target.checked; savePrefs(); });
+  $("optDataSaver").addEventListener("change", (e) => {
+    prefs.dataSaver = e.target.checked;
+    $("driveDataSaverChk").checked = prefs.dataSaver;
+    savePrefs();
+    ping(prefs.dataSaver ? "Drive Data-Saver ON (95% less data)" : "Drive Data-Saver OFF (full originals)");
+  });
   $("optGridRatio").addEventListener("change", (e) => {
     prefs.gridRatio = e.target.value;
     savePrefs();
@@ -6801,13 +7039,20 @@
       preview.appendChild(more);
     }
 
+    const isDriveBatch = valid.every((it) => it.source === "gdrive" && it.driveId);
+    const canDriveTrash = isDriveBatch && driveState.accessToken && driveState.writeScope;
     const canDiskDelete = valid.every((it) => it.parentHandle && typeof it.parentHandle.removeEntry === "function");
     const diskBtn = $("deleteDiskBtn");
-    diskBtn.disabled = !canDiskDelete;
-    diskBtn.style.opacity = canDiskDelete ? "1" : "0.4";
-    $("deleteDiskNote").textContent = canDiskDelete
-      ? "Permanent disk delete removes these files directly from your folder (cannot be undone). Soft-Hide only hides them inside PrismView."
-      : "Disk delete requires opening via 'Open Media Folder' (File System Access API). You can still Soft-Hide these files inside PrismView.";
+    diskBtn.disabled = !(canDiskDelete || canDriveTrash);
+    diskBtn.style.opacity = (canDiskDelete || canDriveTrash) ? "1" : "0.4";
+    diskBtn.textContent = isDriveBatch ? "Move to Drive Trash" : "Delete From Disk";
+    $("deleteDiskNote").textContent = isDriveBatch
+      ? (canDriveTrash
+          ? "Moves these files to your Google Drive Trash (recoverable for 30 days in Drive). Soft-Hide only hides them inside PrismView."
+          : "Enable 'Allow Trash delete & Curation JSON sync' in Connect Google Drive to trash files in Drive. Soft-Hide still works.")
+      : (canDiskDelete
+          ? "Permanent disk delete removes these files directly from your folder (cannot be undone). Soft-Hide only hides them inside PrismView."
+          : "Disk delete requires opening via 'Open Media Folder' (File System Access API). You can still Soft-Hide these files inside PrismView.");
 
     deleteDialog.showModal();
   }
@@ -6866,13 +7111,16 @@
     if (!list.length) return;
 
     try {
-      const permTarget = state.rootDirHandle || list[0].parentHandle;
-      if (permTarget && typeof permTarget.requestPermission === "function") {
-        let perm = await permTarget.queryPermission({ mode: "readwrite" });
-        if (perm !== "granted") perm = await permTarget.requestPermission({ mode: "readwrite" });
-        if (perm !== "granted") {
-          ping("Write permission denied — files were NOT deleted");
-          return;
+      const isDriveBatch = list.every((it) => it.source === "gdrive" && it.driveId);
+      if (!isDriveBatch) {
+        const permTarget = state.rootDirHandle || list[0].parentHandle;
+        if (permTarget && typeof permTarget.requestPermission === "function") {
+          let perm = await permTarget.queryPermission({ mode: "readwrite" });
+          if (perm !== "granted") perm = await permTarget.requestPermission({ mode: "readwrite" });
+          if (perm !== "granted") {
+            ping("Write permission denied — files were NOT deleted");
+            return;
+          }
         }
       }
 
@@ -6881,7 +7129,16 @@
       let favChanged = false;
       for (const it of list) {
         try {
-          await it.parentHandle.removeEntry(it.name);
+          if (isDriveBatch) {
+            const resp = await driveFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(it.driveId)}`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ trashed: true })
+            });
+            if (!resp.ok) throw new Error("Drive trash failed");
+          } else {
+            await it.parentHandle.removeEntry(it.name);
+          }
           it.deleted = true;
           if (favorites.delete(it.relPath)) favChanged = true;
           if (it.url && it.url.startsWith("blob:")) {
@@ -6915,12 +7172,13 @@
         else showScreen("gallery");
       }
 
+      const verb = isDriveBatch ? "Moved to Google Drive Trash" : "Permanently deleted from disk";
       ping(failedCount
-        ? `Deleted ${deletedCount} file(s); ${failedCount} failed`
-        : `Permanently deleted ${deletedCount} file${deletedCount === 1 ? "" : "s"} from disk`);
+        ? `${verb}: ${deletedCount}; ${failedCount} failed`
+        : `${verb}: ${deletedCount} file${deletedCount === 1 ? "" : "s"}`);
     } catch (err) {
       console.error(err);
-      ping("Could not delete files from disk");
+      ping("Could not delete files");
     }
   });
 
@@ -8236,6 +8494,9 @@
     $("loupeBtn").classList.toggle("active", on);
     loupeEl.classList.toggle("show", on);
     if (on) {
+      if (it.source === "gdrive" && !(it.url && urlLRU.has(it.id))) {
+        upgradeCurrentDriveImageToFullRes(it);
+      }
       const r = stage.getBoundingClientRect();
       updateLoupeAt(state.loupe.x || r.left + r.width / 2, state.loupe.y || r.top + r.height / 2);
       ping(`Loupe ${state.loupe.zoom}× — wheel changes zoom, Alt+Click copies HEX`);
@@ -8635,10 +8896,19 @@
   cropLayer.addEventListener("pointerup", () => { cropDrag = null; });
   cropLayer.addEventListener("pointercancel", () => { cropDrag = null; });
 
-  function bakeAndExportImage(mime = "image/jpeg") {
-    const img = mediaWrap.querySelector("img");
+  async function bakeAndExportImage(mime = "image/jpeg") {
     const it = currentItem();
-    if (!img || !img.naturalWidth || !it) { ping("Load a photo to export edited copy"); return; }
+    if (!it || it.type === "video") { ping("Load a photo to export edited copy"); return; }
+
+    let img = mediaWrap.querySelector("img");
+    // For Google Drive Data-Saver preview (cross-origin), load full-res same-origin blob first so canvas export is untainted & lossless!
+    if (it.source === "gdrive" && (!img || !img.src.startsWith("blob:"))) {
+      ping("Fetching full-res original from Drive…");
+      const fullUrl = await getItemUrl(it, { fullRes: true });
+      if (!fullUrl) { ping("Could not fetch original from Drive"); return; }
+      img = await loadImageBitmapForHash(fullUrl);
+    }
+    if (!img || !img.naturalWidth) { ping("Load a photo to export edited copy"); return; }
 
     const totalDeg = state.rot + (state.adj.straight || 0);
     const rad = (totalDeg * Math.PI) / 180;
@@ -9756,8 +10026,515 @@
     $("twinsBtn").classList.remove("active");
   });
 
-  // Register ALL Wave 2 + Wave 3 + Top-1% commands into Command Palette
+  // ============================================================
+  // GOOGLE DRIVE CLOUD CONNECT ENGINE (1 TB STORAGE + DATA-SAVER + SYNC)
+  // ============================================================
+  const DRIVE_CLIENT_KEY = "pv_gdrive_client_id_v1";
+  const DRIVE_LAST_KEY = "pv_gdrive_last_folder_v1";
+  const DRIVE_CURATION_FILE = "prismview-curation.json";
+
+  const driveDialog = $("driveDialog");
+  const driveState = {
+    accessToken: null,
+    tokenExpiry: 0,
+    writeScope: true,
+    tokenClient: null,
+    gisLoaded: false,
+    browseStack: [{ id: "root", name: "My Drive" }],
+    activeFolderId: null,
+    activeFolderName: "",
+    curationFileId: null
+  };
+
+  function loadGisScript() {
+    if (driveState.gisLoaded && window.google?.accounts?.oauth2) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = "https://accounts.google.com/gsi/client";
+      s.async = true;
+      s.defer = true;
+      s.onload = () => { driveState.gisLoaded = true; resolve(); };
+      s.onerror = () => reject(new Error("Could not load Google Sign-In script (check internet connection)"));
+      document.head.appendChild(s);
+    });
+  }
+
+  function requestDriveToken(promptMode = "consent") {
+    return new Promise(async (resolve, reject) => {
+      const clientId = $("driveClientIdInput").value.trim();
+      if (!clientId || !clientId.includes(".apps.googleusercontent.com")) {
+        reject(new Error("Enter a valid Google OAuth Client ID first"));
+        return;
+      }
+      try { localStorage.setItem(DRIVE_CLIENT_KEY, clientId); } catch {}
+      driveState.writeScope = $("driveWriteScopeChk").checked;
+      const scope = driveState.writeScope
+        ? "https://www.googleapis.com/auth/drive"
+        : "https://www.googleapis.com/auth/drive.readonly";
+
+      try {
+        await loadGisScript();
+        driveState.tokenClient = window.google.accounts.oauth2.initTokenClient({
+          client_id: clientId,
+          scope,
+          callback: (resp) => {
+            if (resp.error || !resp.access_token) {
+              reject(new Error(resp.error_description || resp.error || "Sign-in cancelled"));
+              return;
+            }
+            driveState.accessToken = resp.access_token;
+            driveState.tokenExpiry = Date.now() + ((Number(resp.expires_in) || 3500) - 90) * 1000;
+            resolve(resp.access_token);
+          }
+        });
+        driveState.tokenClient.requestAccessToken({ prompt: promptMode });
+      } catch (err) {
+        reject(err);
+      }
+    });
+  }
+
+  async function ensureDriveToken() {
+    if (driveState.accessToken && Date.now() < driveState.tokenExpiry) {
+      return driveState.accessToken;
+    }
+    return requestDriveToken("");
+  }
+
+  async function driveFetch(url, init = {}, retried = false) {
+    const tok = await ensureDriveToken();
+    const headers = new Headers(init.headers || {});
+    headers.set("Authorization", `Bearer ${tok}`);
+    const resp = await fetch(url, { ...init, headers });
+    if (resp.status === 401 && !retried) {
+      driveState.accessToken = null;
+      await requestDriveToken("");
+      return driveFetch(url, init, true);
+    }
+    return resp;
+  }
+
+  async function fetchDriveMediaBlob(item) {
+    if (!item || !item.driveId) return null;
+    try {
+      const resp = await driveFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(item.driveId)}?alt=media`);
+      if (!resp.ok) return null;
+      return await resp.blob();
+    } catch {
+      return null;
+    }
+  }
+
+  async function upgradeCurrentDriveImageToFullRes(it) {
+    if (!it || it._hdUpgrading) return;
+    it._hdUpgrading = true;
+    try {
+      const fullUrl = await getItemUrl(it, { fullRes: true });
+      if (!fullUrl || currentItem()?.id !== it.id) return;
+      const img = mediaWrap.querySelector("img");
+      if (!img) return;
+      const preload = new Image();
+      preload.onload = () => {
+        if (currentItem()?.id !== it.id) return;
+        const prevScale = state.scale;
+        const prevBaseW = state.baseW || img.naturalWidth || 1;
+        img.src = fullUrl;
+        state.naturalW = preload.naturalWidth || state.naturalW;
+        state.naturalH = preload.naturalHeight || state.naturalH;
+        state.baseW = state.naturalW;
+        state.baseH = state.naturalH;
+        it.w = state.naturalW;
+        it.h = state.naturalH;
+        // Preserve exact visual screen size across preview -> full-res swap!
+        const ratio = prevBaseW / (state.baseW || 1);
+        computeFitAndFill();
+        state.scale = prevScale * ratio;
+        applyTransform();
+        ping(`HD Original loaded (${state.naturalW}×${state.naturalH})`);
+      };
+      preload.src = fullUrl;
+    } finally {
+      it._hdUpgrading = false;
+    }
+  }
+
+  function updateDriveConnectedUI(connected) {
+    $("driveAuthBadge").style.display = connected ? "inline-flex" : "none";
+    $("driveSignOutBtn").style.display = connected ? "inline-flex" : "none";
+    $("driveBrowserSection").style.display = connected ? "flex" : "none";
+    $("driveSignInBtn").textContent = connected ? "Switch Account" : "Sign in with Google";
+
+    const hasLast = (() => { try { return !!localStorage.getItem(DRIVE_LAST_KEY); } catch { return false; } })();
+    $("driveQuickLastBtn").style.display = connected && hasLast ? "inline-flex" : "none";
+
+    const showSync = connected && !!driveState.activeFolderId && driveState.writeScope;
+    $("driveSyncTopBtn").style.display = showSync ? "inline-flex" : "none";
+    $("driveSyncNowBtn").style.display = showSync ? "inline-flex" : "none";
+    $("driveRefreshFolderBtn").style.display = connected && !!driveState.activeFolderId ? "inline-flex" : "none";
+  }
+
+  async function loadDriveSubfolders() {
+    const cur = driveState.browseStack[driveState.browseStack.length - 1];
+    $("driveCrumb").textContent = driveState.browseStack.map((x) => x.name).join(" / ");
+    $("driveUpBtn").disabled = driveState.browseStack.length <= 1;
+    $("driveOpenCurrentBtn").textContent = `Open "${cur.name}"`;
+
+    const list = $("driveFolderList");
+    list.innerHTML = '<div style="padding:14px;text-align:center;font-size:12px;color:var(--muted);">Loading folders…</div>';
+
+    try {
+      const q = encodeURIComponent(`'${cur.id}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`);
+      const url = `https://www.googleapis.com/drive/v3/files?q=${q}&pageSize=100&orderBy=name_natural&fields=files(id,name)`;
+      const resp = await driveFetch(url);
+      if (!resp.ok) throw new Error(`Drive API ${resp.status}`);
+      const data = await resp.json();
+      const folders = data.files || [];
+
+      list.innerHTML = "";
+      if (!folders.length) {
+        list.innerHTML = '<div style="padding:14px;text-align:center;font-size:12px;color:var(--muted);">No subfolders here — click "Open This Folder" above to load its media.</div>';
+        return;
+      }
+
+      const frag = document.createDocumentFragment();
+      for (const f of folders) {
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = "drive-folder-row";
+        const left = document.createElement("span");
+        left.style.fontWeight = "700";
+        left.style.fontSize = "13px";
+        left.textContent = `📁 ${f.name}`;
+        const right = document.createElement("span");
+        right.style.fontSize = "11.5px";
+        right.style.color = "var(--muted)";
+        right.textContent = "Browse ›";
+        row.append(left, right);
+        row.addEventListener("click", () => {
+          driveState.browseStack.push({ id: f.id, name: f.name });
+          loadDriveSubfolders();
+        });
+        frag.appendChild(row);
+      }
+      list.appendChild(frag);
+    } catch (err) {
+      list.innerHTML = `<div style="padding:14px;text-align:center;font-size:12px;color:var(--danger);">${err.message || "Failed to list Drive folders"}</div>`;
+    }
+  }
+
+  function parseDriveFolderId(input) {
+    const s = (input || "").trim();
+    if (!s) return null;
+    const m = s.match(/\/folders\/([a-zA-Z0-9_-]+)/);
+    if (m) return m[1];
+    if (/^[a-zA-Z0-9_-]{10,}$/.test(s)) return s;
+    return null;
+  }
+
+  async function saveDriveManifestCache(folderId, folderName, records) {
+    try {
+      const db = await openHandleDB();
+      const tx = db.transaction(IDB_SESSIONS, "readwrite");
+      tx.objectStore(IDB_SESSIONS).put({
+        folder: `driveCache:${folderId}`,
+        folderId,
+        folderName,
+        records,
+        savedAt: Date.now()
+      });
+      db.close();
+    } catch {}
+  }
+
+  async function loadDriveManifestCache(folderId) {
+    try {
+      const db = await openHandleDB();
+      return await new Promise((resolve) => {
+        const tx = db.transaction(IDB_SESSIONS, "readonly");
+        const req = tx.objectStore(IDB_SESSIONS).get(`driveCache:${folderId}`);
+        req.onsuccess = () => { db.close(); resolve(req.result || null); };
+        req.onerror = () => { db.close(); resolve(null); };
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  async function pullDriveCuration(folderId) {
+    try {
+      const q = encodeURIComponent(`'${folderId}' in parents and name = '${DRIVE_CURATION_FILE}' and trashed = false`);
+      const resp = await driveFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&pageSize=1&fields=files(id,name)`);
+      if (!resp.ok) return;
+      const data = await resp.json();
+      const file = data.files?.[0];
+      if (!file) { driveState.curationFileId = null; return; }
+      driveState.curationFileId = file.id;
+
+      const dl = await driveFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(file.id)}?alt=media`);
+      if (!dl.ok) return;
+      const parsed = await dl.json();
+      let merged = 0;
+      if (Array.isArray(parsed.favorites)) {
+        for (const p of parsed.favorites) {
+          if (typeof p === "string") favorites.add(p);
+        }
+        saveFavs();
+      }
+      if (Array.isArray(parsed.curation)) {
+        const batch = [];
+        for (const rec of parsed.curation) {
+          if (!rec || typeof rec.path !== "string") continue;
+          const existing = getCur(rec.path);
+          batch.push({
+            path: rec.path,
+            rating: Math.max(rec.rating || 0, existing.rating || 0),
+            tags: [...new Set([...existing.tags, ...(rec.tags || [])])],
+            albums: [...new Set([...existing.albums, ...(rec.albums || [])])],
+            note: rec.note || existing.note,
+            hidden: typeof rec.hidden === "boolean" ? rec.hidden : existing.hidden
+          });
+          merged++;
+        }
+        await putCurBatch(batch);
+      }
+      if (merged > 0 || (parsed.favorites && parsed.favorites.length)) {
+        buildGroups();
+        rebuildActiveList(true);
+        ping(`Synced cloud curation from Drive (${merged} records)`);
+      }
+    } catch {}
+  }
+
+  async function pushDriveCuration() {
+    if (!driveState.accessToken || !driveState.activeFolderId || !driveState.writeScope) {
+      ping("Connect Google Drive with write scope to sync curation");
+      return;
+    }
+    const payload = JSON.stringify({
+      app: "PrismView",
+      version: 2,
+      syncedAt: new Date().toISOString(),
+      favorites: [...favorites],
+      curation: [...curationMap.values()]
+    });
+
+    try {
+      ping("Syncing curation to Google Drive…");
+      let resp;
+      if (driveState.curationFileId) {
+        resp = await driveFetch(
+          `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(driveState.curationFileId)}?uploadType=media`,
+          { method: "PATCH", headers: { "Content-Type": "application/json" }, body: payload }
+        );
+      } else {
+        const boundary = "pv_sync_boundary_" + Date.now();
+        const meta = JSON.stringify({
+          name: DRIVE_CURATION_FILE,
+          parents: [driveState.activeFolderId],
+          mimeType: "application/json"
+        });
+        const body =
+          `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n` +
+          `--${boundary}\r\nContent-Type: application/json\r\n\r\n${payload}\r\n--${boundary}--`;
+        resp = await driveFetch(
+          "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id",
+          { method: "POST", headers: { "Content-Type": `multipart/related; boundary=${boundary}` }, body }
+        );
+        if (resp.ok) {
+          const created = await resp.json();
+          driveState.curationFileId = created.id;
+        }
+      }
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      ping("Synced favorites, ratings & tags to Google Drive ☁");
+    } catch (err) {
+      console.error(err);
+      ping("Could not sync curation to Drive");
+    }
+  }
+
+  async function scanDriveFolder(folderId, folderName, forceRefresh = false) {
+    try {
+      const prog = $("driveScanProgress");
+      prog.classList.add("show");
+      $("driveScanBar").style.width = "8%";
+      $("driveScanPct").textContent = "…";
+
+      // Check local manifest cache for instant mobile load (<0.5s for 50k files!)
+      if (!forceRefresh) {
+        const cached = await loadDriveManifestCache(folderId);
+        if (cached && Array.isArray(cached.records) && cached.records.length) {
+          // Verify thumbnail freshness (Drive thumbnails expire after a few hours, so refresh if > 3h old)
+          const ageHrs = (Date.now() - (cached.savedAt || 0)) / 3600000;
+          if (ageHrs < 3) {
+            driveState.activeFolderId = folderId;
+            driveState.activeFolderName = cached.folderName || folderName;
+            try { localStorage.setItem(DRIVE_LAST_KEY, JSON.stringify({ id: folderId, name: driveState.activeFolderName })); } catch {}
+            prog.classList.remove("show");
+            driveDialog.close();
+            updateDriveConnectedUI(true);
+            finalizeLoadedItems(cached.records, `☁ ${driveState.activeFolderName}`, null);
+            pullDriveCuration(folderId);
+            return;
+          }
+        }
+      }
+
+      const collected = [];
+      const queue = [{ id: folderId, prefix: "" }];
+      let pages = 0;
+
+      while (queue.length) {
+        const current = queue.shift();
+        let pageToken = "";
+        do {
+          const q = encodeURIComponent(`'${current.id}' in parents and trashed = false`);
+          const fields = encodeURIComponent("nextPageToken,files(id,name,mimeType,size,modifiedTime,thumbnailLink,imageMediaMetadata(width,height),videoMediaMetadata(width,height))");
+          const url = `https://www.googleapis.com/drive/v3/files?q=${q}&pageSize=1000&fields=${fields}${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""}`;
+          const resp = await driveFetch(url);
+          if (!resp.ok) throw new Error(`Drive API error ${resp.status}`);
+          const data = await resp.json();
+          pages++;
+
+          for (const f of data.files || []) {
+            if (f.mimeType === "application/vnd.google-apps.folder") {
+              const sub = current.prefix ? `${current.prefix}/${f.name}` : f.name;
+              queue.push({ id: f.id, prefix: sub });
+            } else {
+              const type = detectType(f.name) || (f.mimeType?.startsWith("video/") ? "video" : f.mimeType === "image/gif" ? "gif" : f.mimeType?.startsWith("image/") ? "image" : null);
+              if (!type) continue;
+              const rel = current.prefix ? `${current.prefix}/${f.name}` : f.name;
+              const w = Number(f.imageMediaMetadata?.width || f.videoMediaMetadata?.width || 0);
+              const h = Number(f.imageMediaMetadata?.height || f.videoMediaMetadata?.height || 0);
+              collected.push({
+                name: f.name,
+                relPath: rel,
+                type,
+                size: f.size ? Number(f.size) : null,
+                mtime: f.modifiedTime ? Date.parse(f.modifiedTime) : null,
+                source: "gdrive",
+                driveId: f.id,
+                driveThumb: f.thumbnailLink || null,
+                mimeType: f.mimeType || "",
+                w,
+                h
+              });
+            }
+          }
+
+          pageToken = data.nextPageToken || "";
+          const pct = Math.min(92, 12 + pages * 4);
+          $("driveScanBar").style.width = `${pct}%`;
+          $("driveScanPct").textContent = `${collected.length.toLocaleString()}`;
+          $("driveScanText").textContent = `Indexed ${collected.length.toLocaleString()} cloud files (${queue.length} subfolders queued)…`;
+        } while (pageToken);
+      }
+
+      prog.classList.remove("show");
+      if (!collected.length) {
+        ping("No supported images or videos found in that Drive folder");
+        return;
+      }
+
+      driveState.activeFolderId = folderId;
+      driveState.activeFolderName = folderName || "Google Drive";
+      try { localStorage.setItem(DRIVE_LAST_KEY, JSON.stringify({ id: folderId, name: driveState.activeFolderName })); } catch {}
+      saveDriveManifestCache(folderId, driveState.activeFolderName, collected);
+
+      driveDialog.close();
+      updateDriveConnectedUI(true);
+      finalizeLoadedItems(collected, `☁ ${driveState.activeFolderName}`, null);
+      pullDriveCuration(folderId);
+    } catch (err) {
+      $("driveScanProgress").classList.remove("show");
+      console.error(err);
+      ping(err.message || "Google Drive scan failed");
+    }
+  }
+
+  function openDriveDialog() {
+    try {
+      const savedId = localStorage.getItem(DRIVE_CLIENT_KEY);
+      if (savedId && !$("driveClientIdInput").value) $("driveClientIdInput").value = savedId;
+    } catch {}
+    $("driveDataSaverChk").checked = !!prefs.dataSaver;
+    updateDriveConnectedUI(!!driveState.accessToken);
+    driveDialog.showModal();
+  }
+
+  $("driveBtnTop").addEventListener("click", openDriveDialog);
+  $("driveCta").addEventListener("click", openDriveDialog);
+  $("driveSyncTopBtn").addEventListener("click", pushDriveCuration);
+  $("driveSyncNowBtn").addEventListener("click", pushDriveCuration);
+
+  $("driveDataSaverChk").addEventListener("change", (e) => {
+    prefs.dataSaver = e.target.checked;
+    $("optDataSaver").checked = prefs.dataSaver;
+    savePrefs();
+  });
+
+  $("driveSignInBtn").addEventListener("click", async () => {
+    try {
+      await requestDriveToken("consent");
+      updateDriveConnectedUI(true);
+      driveState.browseStack = [{ id: "root", name: "My Drive" }];
+      loadDriveSubfolders();
+      ping("Connected to Google Drive ☁");
+    } catch (err) {
+      ping(err.message || "Google sign-in failed");
+    }
+  });
+
+  $("driveSignOutBtn").addEventListener("click", () => {
+    if (driveState.accessToken && window.google?.accounts?.oauth2?.revoke) {
+      try { window.google.accounts.oauth2.revoke(driveState.accessToken); } catch {}
+    }
+    driveState.accessToken = null;
+    driveState.tokenExpiry = 0;
+    updateDriveConnectedUI(false);
+    ping("Signed out of Google Drive");
+  });
+
+  $("driveUpBtn").addEventListener("click", () => {
+    if (driveState.browseStack.length > 1) {
+      driveState.browseStack.pop();
+      loadDriveSubfolders();
+    }
+  });
+
+  $("driveOpenCurrentBtn").addEventListener("click", () => {
+    const cur = driveState.browseStack[driveState.browseStack.length - 1];
+    if (cur) scanDriveFolder(cur.id, cur.name, false);
+  });
+
+  $("driveOpenUrlBtn").addEventListener("click", async () => {
+    const fid = parseDriveFolderId($("driveFolderUrlInput").value);
+    if (!fid) { ping("Paste a valid Google Drive folder link or ID"); return; }
+    let name = "Drive Folder";
+    try {
+      const r = await driveFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fid)}?fields=name`);
+      if (r.ok) { const j = await r.json(); if (j.name) name = j.name; }
+    } catch {}
+    scanDriveFolder(fid, name, false);
+  });
+
+  $("driveQuickLastBtn").addEventListener("click", () => {
+    try {
+      const last = JSON.parse(localStorage.getItem(DRIVE_LAST_KEY) || "null");
+      if (last && last.id) scanDriveFolder(last.id, last.name || "Drive Folder", false);
+    } catch {}
+  });
+
+  $("driveRefreshFolderBtn").addEventListener("click", () => {
+    if (driveState.activeFolderId) {
+      scanDriveFolder(driveState.activeFolderId, driveState.activeFolderName, true);
+    }
+  });
+
+  // Register ALL commands (including Google Drive) into Command Palette
   window.__pvExtraCommands = () => [
+    { title: "Connect Google Drive (1 TB • Data-Saver)", sub: "Stream cloud folders with 0 MB phone storage", kbd: "", run: openDriveDialog },
+    ...(driveState.activeFolderId ? [{ title: "Sync Curation to Google Drive", sub: "Upload favorites, ratings, tags & albums JSON", kbd: "", run: pushDriveCuration }] : []),
     { title: "Launch Living Wall (Multi-Pane Mosaic)", sub: "4/6/9-pane or Hero+4 breathing wall of photos & videos", kbd: "Shift+W", run: openLivingWall },
     { title: "Start Flow Triage (Physics Swipe Deck)", sub: "Rapid swipe/keyboard curation with Undo & Sound FX", kbd: "G", run: openFlowTriage },
     { title: "Visual Twin Radar — More Like This", sub: "Find visually & color-harmonically matching images", kbd: "E", run: () => { if (state.screen === "viewer") toggleVisualTwins(); } },
@@ -9799,7 +10576,7 @@
       return;
     }
 
-    if (groupsDialog.open || settingsDialog.open || shortcutsDialog.open || cmdDialog.open || deleteDialog.open || dupDialog.open || analyticsDialog.open) return;
+    if (groupsDialog.open || settingsDialog.open || shortcutsDialog.open || cmdDialog.open || deleteDialog.open || dupDialog.open || analyticsDialog.open || driveDialog.open) return;
 
     const k = e.key.toLowerCase();
     if (k === "b") { e.preventDefault(); setPrivacyBlur(true); return; }
