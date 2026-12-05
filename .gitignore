@@ -1,0 +1,26 @@
+# Local media & private files — NEVER commit
+media/
+.tmp.*
+*.jpg
+*.jpeg
+*.jfif
+*.png
+*.webp
+*.gif
+*.gifv
+*.avif
+*.bmp
+*.heic
+*.mp4
+*.mov
+*.webm
+*.m4v
+*.mkv
+*.ogg
+*.crdownload
+
+# Local backup / OS junk
+index(1).html
+.DS_Store
+Thumbs.db
+desktop.ini
