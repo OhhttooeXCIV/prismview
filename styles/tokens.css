@@ -1,0 +1,66 @@
+:root {
+  --bg: #07080d;
+  --bg-elev: rgba(16, 18, 28, 0.84);
+  --bg-card: rgba(255, 255, 255, 0.045);
+  --glass: rgba(14, 16, 24, 0.72);
+  --glass-strong: rgba(12, 14, 22, 0.92);
+  --stroke: rgba(255, 255, 255, 0.11);
+  --stroke-strong: rgba(255, 255, 255, 0.2);
+  --text: rgba(255, 255, 255, 0.94);
+  --muted: rgba(255, 255, 255, 0.58);
+  --accent: #6ea8ff;
+  --accent-soft: rgba(110, 168, 255, 0.18);
+  --accent-glow: rgba(110, 168, 255, 0.45);
+  --ok: #2ee59d;
+  --ok-soft: rgba(46, 229, 157, 0.14);
+  --heart: #ff4d79;
+  --danger: #ff4769;
+  --shadow: 0 20px 60px rgba(0, 0, 0, 0.58);
+  --radius: 16px;
+  --topH: 58px;
+  --bottomH: 64px;
+  --cols: 4;
+  --grid-ratio: 3 / 4;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --img-filter: none;
+}
+
+[data-theme="oled"] {
+  --bg: #000000;
+  --bg-elev: rgba(8, 8, 10, 0.9);
+  --glass: rgba(0, 0, 0, 0.8);
+  --glass-strong: rgba(4, 4, 6, 0.96);
+}
+
+[data-theme="midnight"] {
+  --bg: #060a16;
+  --accent: #a78bfa;
+  --accent-soft: rgba(167, 139, 250, 0.18);
+  --accent-glow: rgba(167, 139, 250, 0.45);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  height: 100%;
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overscroll-behavior: none;
+}
+
+button, input, select {
+  font-family: inherit;
+  color: inherit;
+}
+
+a { color: inherit; }
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.16); border-radius: 99px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.28); }

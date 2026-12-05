@@ -1,0 +1,497 @@
+/* Resume Session Banner in Gallery */
+.resume-pill {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  border-radius: 14px;
+  background: rgba(46, 229, 157, 0.1);
+  border: 1px solid rgba(46, 229, 157, 0.3);
+  font-size: 12.5px;
+}
+.resume-pill.show { display: flex; }
+
+/* Analytics Dialog */
+dialog.analytics-dialog {
+  max-width: min(820px, 95vw);
+  max-height: 86dvh;
+}
+.stats-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 8px;
+}
+.kpi-card {
+  padding: 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid var(--stroke);
+}
+.kpi-card .kpi-val {
+  font-size: 20px;
+  font-weight: 850;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+.kpi-card .kpi-lbl {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.analytics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 12px;
+}
+.chart-card {
+  padding: 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--stroke);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.chart-card h3 { margin: 0; font-size: 13px; font-weight: 800; }
+.bar-row {
+  display: grid;
+  grid-template-columns: 76px 1fr 56px;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+}
+.bar-track {
+  height: 8px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.bar-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--accent), #a78bfa);
+}
+
+/* ============================================================
+   TOP-1% ENJOYMENT PACK: LIVING WALL, FLOW TRIAGE, VISUAL TWINS & SERENDIPITY
+   ============================================================ */
+
+/* Serendipity Discovery Strip (Gallery top) */
+.serendipity-strip {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 2px 12px;
+  margin-bottom: 4px;
+}
+.serendipity-strip::-webkit-scrollbar { display: none; }
+.serendipity-strip.hidden { display: none; }
+.mood-card {
+  position: relative;
+  flex: 0 0 auto;
+  width: 196px;
+  height: 82px;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid var(--stroke);
+  background: linear-gradient(135deg, rgba(110,168,255,0.16), rgba(167,139,250,0.12));
+  cursor: pointer;
+  text-align: left;
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  transition: transform 0.2s var(--ease-out), border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.mood-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--stroke-strong);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+}
+.mood-card-bg {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+  opacity: 0.34;
+  filter: saturate(1.25);
+  transition: transform 0.45s var(--ease-out), opacity 0.25s ease;
+}
+.mood-card:hover .mood-card-bg { transform: scale(1.08); opacity: 0.48; }
+.mood-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top, rgba(6,8,14,0.92) 15%, rgba(6,8,14,0.22));
+  pointer-events: none;
+}
+.mood-card-content { position: relative; z-index: 2; }
+.mood-card-title { font-size: 13px; font-weight: 850; letter-spacing: -0.01em; color: #fff; }
+.mood-card-sub { font-size: 11px; color: rgba(255,255,255,0.72); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Visual Twin Radar (Viewer floating rail) */
+.twins-rail {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 114px;
+  z-index: 27;
+  border-radius: 18px;
+  background: rgba(10, 12, 20, 0.9);
+  border: 1px solid var(--stroke-strong);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow: var(--shadow);
+  padding: 10px 12px 12px;
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 980px;
+  margin: 0 auto;
+}
+.twins-rail.show { display: flex; }
+.viewer.cinema .twins-rail { opacity: 0; pointer-events: none; }
+.twins-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+.twins-strip {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.twin-card {
+  flex: 0 0 auto;
+  width: 92px;
+  height: 92px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1.5px solid var(--stroke);
+  position: relative;
+  cursor: pointer;
+  padding: 0;
+  background: rgba(255,255,255,0.05);
+  transition: transform 0.16s var(--ease-out), border-color 0.16s ease;
+}
+.twin-card:hover { transform: translateY(-3px) scale(1.04); border-color: var(--accent); }
+.twin-card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.twin-score {
+  position: absolute;
+  bottom: 4px; right: 4px;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: rgba(0,0,0,0.78);
+  color: var(--ok);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+/* Living Wall (Full-Viewport Multi-Pane Cinematic Mosaic) */
+.wall-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: #020306;
+  display: none;
+  flex-direction: column;
+  overflow: hidden;
+}
+.wall-overlay.show { display: flex; }
+.wall-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  gap: 5px;
+  padding: 5px;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(2, 1fr);
+}
+.wall-grid.layout-4 { grid-template-columns: repeat(2, 1fr); grid-template-rows: repeat(2, 1fr); }
+.wall-grid.layout-6 { grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(2, 1fr); }
+.wall-grid.layout-9 { grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); }
+.wall-grid.layout-hero {
+  grid-template-columns: 2fr 1fr 1fr;
+  grid-template-rows: repeat(2, 1fr);
+}
+.wall-grid.layout-hero .wall-pane:first-child { grid-row: 1 / span 2; }
+@media (max-width: 720px) {
+  .wall-grid.layout-6, .wall-grid.layout-9, .wall-grid.layout-hero {
+    grid-template-columns: repeat(2, 1fr);
+    grid-template-rows: repeat(3, 1fr);
+  }
+  .wall-grid.layout-hero .wall-pane:first-child { grid-row: auto; grid-column: 1 / span 2; }
+}
+.wall-pane {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #090b12;
+  border: 1px solid rgba(255,255,255,0.08);
+}
+.wall-pane.locked {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.wall-layer {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.85s ease;
+}
+.wall-layer.vis { opacity: 1; }
+.wall-layer img, .wall-layer video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  animation: wallDrift 14s ease-in-out infinite alternate;
+}
+@keyframes wallDrift {
+  0% { transform: scale(1.0); }
+  100% { transform: scale(1.07); }
+}
+.wall-pane-tools {
+  position: absolute;
+  top: 8px; right: 8px;
+  display: flex;
+  gap: 5px;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+  z-index: 4;
+}
+.wall-pane:hover .wall-pane-tools,
+.wall-pane.locked .wall-pane-tools { opacity: 1; }
+.wall-pane-cap {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  padding: 20px 10px 7px;
+  background: linear-gradient(to top, rgba(0,0,0,0.78), transparent);
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+  pointer-events: none;
+}
+.wall-pane:hover .wall-pane-cap { opacity: 1; }
+.wall-dock {
+  position: fixed;
+  left: 50%;
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 8px 12px;
+  border-radius: 18px;
+  background: rgba(10, 12, 20, 0.86);
+  border: 1px solid var(--stroke-strong);
+  backdrop-filter: blur(18px);
+  box-shadow: var(--shadow);
+  max-width: calc(100vw - 20px);
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+.wall-overlay.wall-cinema .wall-dock {
+  opacity: 0.08;
+  transform: translateX(-50%) translateY(6px);
+}
+.wall-overlay.wall-cinema .wall-dock:hover {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* Flow Triage Physics Card-Stack Overlay */
+.triage-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 92;
+  background:
+    radial-gradient(800px 600px at 20% 15%, rgba(110,168,255,0.12), transparent 60%),
+    radial-gradient(800px 600px at 80% 85%, rgba(255,77,121,0.1), transparent 60%),
+    #05060b;
+  display: none;
+  flex-direction: column;
+  overflow: hidden;
+  user-select: none;
+}
+.triage-overlay.show { display: flex; }
+.triage-top {
+  padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--stroke);
+  background: rgba(8,10,16,0.75);
+  backdrop-filter: blur(14px);
+}
+.triage-stats {
+  font-size: 12px;
+  color: var(--muted);
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.triage-stats b { color: var(--text); }
+.triage-arena {
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  overflow: hidden;
+  touch-action: none;
+}
+.triage-card {
+  position: absolute;
+  width: min(520px, calc(100vw - 36px));
+  height: min(68dvh, 660px);
+  border-radius: 26px;
+  overflow: hidden;
+  background: #0c0e16;
+  border: 1px solid var(--stroke-strong);
+  box-shadow: 0 32px 90px rgba(0, 0, 0, 0.72);
+  will-change: transform, opacity;
+  cursor: grab;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.triage-card.grabbing { cursor: grabbing; }
+.triage-card.back-1 {
+  transform: scale(0.94) translateY(16px);
+  opacity: 0.55;
+  pointer-events: none;
+  filter: brightness(0.75);
+}
+.triage-card.back-2 {
+  transform: scale(0.88) translateY(32px);
+  opacity: 0.25;
+  pointer-events: none;
+  filter: brightness(0.5);
+}
+.triage-card img, .triage-card video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #05060a;
+  pointer-events: none;
+}
+.triage-card-meta {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  padding: 36px 18px 16px;
+  background: linear-gradient(to top, rgba(0,0,0,0.9), transparent);
+  pointer-events: none;
+}
+.triage-card-meta strong { display: block; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.triage-card-meta span { font-size: 12px; color: rgba(255,255,255,0.72); }
+.triage-stamp {
+  position: absolute;
+  top: 26px;
+  left: 50%;
+  transform: translateX(-50%) scale(0.85);
+  padding: 8px 20px;
+  border-radius: 14px;
+  font-size: 18px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  border: 3px solid currentColor;
+  background: rgba(0, 0, 0, 0.7);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 6;
+}
+.triage-controls {
+  padding: 10px 14px calc(16px + env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.triage-act {
+  width: 54px;
+  height: 54px;
+  border-radius: 999px;
+  border: 1.5px solid var(--stroke-strong);
+  background: rgba(255,255,255,0.06);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  font-size: 19px;
+  transition: transform 0.14s var(--ease-out), background 0.16s ease, border-color 0.16s ease;
+}
+.triage-act:hover { transform: scale(1.1); }
+.triage-act:active { transform: scale(0.94); }
+.triage-act.fav { color: var(--heart); border-color: rgba(255,77,121,0.5); background: rgba(255,77,121,0.14); }
+.triage-act.star { color: #ffd166; border-color: rgba(255,209,102,0.5); background: rgba(255,209,102,0.14); }
+.triage-act.hide { color: #ff8a65; border-color: rgba(255,138,101,0.5); background: rgba(255,138,101,0.14); }
+.triage-act.undo { width: 44px; height: 44px; font-size: 16px; }
+
+/* ============================================================
+   GOOGLE DRIVE CLOUD CONNECT
+   ============================================================ */
+dialog.drive-dialog {
+  max-width: min(640px, 95vw);
+  max-height: 86dvh;
+}
+.drive-folder-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 4px 2px;
+}
+.drive-folder-row {
+  width: 100%;
+  border: 1px solid var(--stroke);
+  background: rgba(255, 255, 255, 0.045);
+  border-radius: 12px;
+  padding: 9px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+.drive-folder-row:hover {
+  background: var(--accent-soft);
+  border-color: rgba(110, 168, 255, 0.4);
+}
+.drive-crumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--muted);
+}
+.drive-pill-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 750;
+  background: rgba(46, 229, 157, 0.14);
+  border: 1px solid rgba(46, 229, 157, 0.35);
+  color: var(--ok);
+}

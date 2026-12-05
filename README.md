@@ -1,27 +1,63 @@
-# PrismView — Immersive Local Media Studio
+# PrismView — Immersive Local & Cloud Media Studio
 
-A 100% local, zero-dependency, single-file HTML media studio built to browse, zoom, curate, compare, and enjoy massive local photo, GIF, and video libraries (20,000+ files) directly in the browser — with **zero uploads** and **no build step**.
+A zero-dependency, modular, security-hardened web studio built to browse, zoom, curate, compare, and enjoy massive photo, GIF, and video libraries (**50,000+ files**) directly from local folders or your **Google Drive (1 TB+)** — with **0 MB phone storage** and **no build step**.
+
+Live app (GitHub Pages): **https://ohhttooexciv.github.io/prismview/**
 
 ## Highlights
 
-- **Ultra-Fast Massive Library Engine**: Deferred File System Access handles, LRU `blob:` URL pool, and chunked infinite scroll (`IntersectionObserver`) — handles 17,000+ files without freezing RAM.
-- **Precision Physics Zoom & Immersive Viewer**: Cursor-anchored wheel/trackpad zoom, simultaneous two-finger pinch-zoom + pan, momentum inertia glide, interactive **Zoom Minimap**, **Cinema Mode**, ambient color glow, and swipe navigation (Horizontal, Vertical Reels, or Both).
-- **Living Wall (`Shift+W`)**: Full-bleed **2×2**, **3×2**, **3×3**, and **Hero+4** breathing mosaic where photos, GIFs, and muted looping videos cross-fade on staggered beats with Pin/Lock, ♥ Favorite, Swap, Tempo, and Cinema Dim controls.
-- **Flow Triage Deck (`G`)**: 60 fps spring-physics card-stack swipe & 1-hand keyboard curation (`→`/`D` Favorite ♥, `↑`/`W` ★★★★★ 5-Star, `←`/`A` Skip, `↓`/`S` Archive, `U`/`Ctrl+Z` Instant Undo) with optional Web Audio synthesized tactile clicks.
-- **Visual Twin Radar (`E`) & Serendipity Strip**: Find visually & color-harmonically similar images across your library using 64-bit `dHash` + 5-swatch palette harmony, plus dynamic mood discovery cards.
-- **Side-by-Side & Split-Curtain Compare (`C`)**: Lockstep dual-pane zoom/pan or interactive draggable before/after curtain divider.
-- **Perceptual Duplicate Finder (`dHash`)**: 4-way parallel `createImageBitmap` perceptual hash scanner cached in IndexedDB, auto-highlighting the highest-resolution Keeper with soft-hide, JSON report export, or opt-in permanent disk delete.
-- **Full Curation & Batch Export**: Command Palette (`Ctrl+K`), 1–5★ Star Ratings, Tags, Custom Albums, Notes, JSON Backup/Restore, Multi-Select (`S`, `Shift+Click`), and a built-in zero-dependency **Store-Mode ZIP Writer**.
-- **Pro Video Studio**: Frame-by-frame stepping (`,` / `.`), A–B segment looping (`[` / `]` / `\`), full-res PNG frame snapshot (`Shift+S`), playback speed, and Picture-in-Picture (`P`).
-- **Studio Adjustments, Crop & Bake Export**: 6 cinema presets, brightness/contrast/saturation/warmth/hue/vignette, fine straighten (`-15°..+15°`), interactive rule-of-thirds crop box with aspect locks, and full-res JPG/PNG export.
-- **Library Analytics, Smart Timeline & Session Resume**: SVG media breakdown charts, auto-extracted Year-Month timeline filtering, 1-click folder reconnect, and automatic per-folder session resume.
-- **Google Drive Cloud Connect (1 TB+ • Data-Saver)**: Stream huge folders directly from your Google Drive with **0 MB phone storage**, 20 KB grid thumbnails, on-demand full-res zoom upgrade, Drive Trash support, and automatic `prismview-curation.json` sync across PC & phone.
-- **Privacy Shield (`B`)**: Instant full-screen blur + video pause, with optional auto-blur on tab switch.
+- **Ultra-Fast Massive Library Engine**: Deferred File System Access handles, LRU `blob:` URL pool, IndexedDB caching, and chunked infinite scroll (`IntersectionObserver`).
+- **Google Drive Cloud Connect (Data-Saver + Sync)**: Stream folders directly from Google Drive using ~20 KB grid thumbnails, ~150 KB screen previews, on-demand lossless HD zoom upgrades, Drive Trash support, and `prismview-curation.json` cloud sync.
+- **Precision Physics Zoom & Immersive Viewer**: Cursor-anchored wheel/trackpad zoom, simultaneous two-finger pinch-zoom + pan, momentum inertia glide, interactive **Zoom Minimap**, **Cinema Mode**, ambient color glow, and swipe navigation.
+- **Living Wall (`Shift+W`)**: Full-bleed **2×2**, **3×2**, **3×3**, and **Hero+4** breathing mosaic of photos, GIFs, and muted looping videos with Pin/Lock, ♥ Favorite, Swap, Tempo, and Cinema Dim controls.
+- **Flow Triage Deck (`G`)**: 60 fps spring-physics card-stack swipe & 1-hand keyboard curation (`→`/`D` Favorite ♥, `↑`/`W` ★★★★★ 5-Star, `←`/`A` Skip, `↓`/`S` Archive, `U`/`Ctrl+Z` Undo) with optional Web Audio tactile clicks.
+- **Visual Twin Radar (`E`) & Serendipity Strip**: Surface visually & color-harmonically matching images via 64-bit `dHash` + 5-swatch palette harmony, plus dynamic mood discovery cards.
+- **Side-by-Side & Split-Curtain Compare (`C`)**: Synchronized dual-pane zoom/pan or draggable before/after divider.
+- **Perceptual Duplicate Finder (`dHash`)**: 4-way parallel `createImageBitmap` perceptual hash scanner with automatic highest-resolution Keeper detection, JSON report export, Soft-Hide, or Trash/Delete.
+- **Full Curation & Batch Export**: Command Palette (`Ctrl+K`), 1–5★ Ratings, Tags, Albums, Notes, JSON Backup/Restore, Multi-Select (`S`, `Shift+Click`), and a built-in zero-dependency **PKZIP Store-Mode Writer**.
+- **Pro Video Studio**: Frame stepping (`,` / `.`), A–B segment loop (`[` / `]` / `\`), full-res PNG frame snapshot (`Shift+S`), speed controls, and Picture-in-Picture (`P`).
+- **Studio Adjustments, Crop & Bake Export**: 6 cinema presets, color/vignette sliders, fine straighten (`-15°..+15°`), aspect-locked rule-of-thirds crop box, and full-res JPG/PNG export.
+- **Library Analytics, Smart Timeline & Privacy Shield (`B`)**: SVG charts, Year-Month timeline filtering, automatic per-folder session resume, and instant screen blur.
 
-## Usage
+## Project Structure
 
-1. Download or clone this repository.
-2. Open `index.html` directly in Chrome, Edge, or any modern browser (or serve locally via `npx serve .` for full File System Access API support including 1-click reconnect and opt-in disk delete).
-3. Click **Open Media Folder** (or drag & drop any folder onto the window).
+```text
+prismview/
+├── index.html                  # Semantic HTML shell + strict Content-Security-Policy
+├── styles/
+│   ├── tokens.css              # Design tokens, themes (Obsidian / Midnight / OLED), reset
+│   ├── layout.css              # App shell, navigation, buttons, Home, Gallery, Dialogs, Toast
+│   ├── viewer.css              # Immersive viewer, Minimap, Filmstrip, Compare, Loupe, Crop
+│   └── studio.css              # Living Wall, Flow Triage, Visual Twins, Analytics, Google Drive
+├── src/
+│   ├── config.js               # Constants, storage keys, defaults, studio presets
+│   ├── utils.js                # Pure formatting, series, timeline, color & Drive URL helpers
+│   ├── zoomMath.js             # Cursor-anchored zoom, pan bounds, Loupe inverse & crop math
+│   ├── zipWriter.js            # Zero-dependency PKZIP store-mode writer & IEEE 802.3 CRC-32
+│   ├── vision.js               # 64-bit dHash, Hamming Union-Find clustering & palette harmony
+│   ├── storage.js              # IndexedDB v2 & localStorage persistence layer
+│   └── app.js                  # Main UI orchestrator (ES Module)
+├── tests/
+│   ├── utils.test.js           # Unit tests for utilities, series & Drive parsers
+│   ├── zoomMath.test.js        # Unit tests for zoom invariant, Loupe & aspect-locked crop
+│   ├── zipWriter.test.js       # Unit tests for CRC-32 & PKZIP binary structure
+│   ├── vision.test.js          # Unit tests for dHash, clustering (incl. 3k+ 4-band) & moods
+│   └── integrity.test.js       # DOM ID integrity, CSP security audit & module syntax check
+├── .github/workflows/ci.yml    # GitHub Actions CI running `npm test` on every push & PR
+└── package.json                # Node 20+ native test runner scripts (`npm test`, `npm start`)
+```
 
-*This repository contains no media files — everything stays 100% private on your local device.*
+## Security & Testing
+
+- **Strict CSP**: `index.html` enforces a Content-Security-Policy blocking inline scripts, `object-src`, and unauthorized network destinations (only `'self'` and official Google OAuth/Drive endpoints).
+- **Zero npm Dependencies**: Uses native browser ES Modules and Node's built-in `node:test` runner — zero supply-chain bloat.
+- **Run Tests Locally**:
+  ```bash
+  npm test
+  ```
+- **Run Locally Over HTTP**:
+  ```bash
+  npm start
+  ```
+
+*This repository contains no media files — everything stays 100% private on your local device or personal Google Drive.*
