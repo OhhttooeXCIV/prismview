@@ -3697,7 +3697,7 @@
         <label for="driveClientIdInput" style="font-size:12.5px;font-weight:750;">Google OAuth Client ID</label>
         <span class="drive-pill-badge" id="driveAuthBadge" style="display:none">✓ Connected</span>
       </div>
-      <input class="mini-input" id="driveClientIdInput" type="text" placeholder="1234567890-xxxx.apps.googleusercontent.com" autocomplete="off" />
+      <input class="mini-input" id="driveClientIdInput" type="text" value="558603459403-2vjaepjhh5pl2ch1pudq5mtfkpss962c.apps.googleusercontent.com" placeholder="1234567890-xxxx.apps.googleusercontent.com" autocomplete="off" />
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--muted);">
         <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
           <input type="checkbox" id="driveWriteScopeChk" checked />
@@ -10452,10 +10452,13 @@
     }
   }
 
+  const DRIVE_DEFAULT_CLIENT_ID = "558603459403-2vjaepjhh5pl2ch1pudq5mtfkpss962c.apps.googleusercontent.com";
+
   function openDriveDialog() {
     try {
       const savedId = localStorage.getItem(DRIVE_CLIENT_KEY);
-      if (savedId && !$("driveClientIdInput").value) $("driveClientIdInput").value = savedId;
+      if (savedId) $("driveClientIdInput").value = savedId;
+      else if (!$("driveClientIdInput").value) $("driveClientIdInput").value = DRIVE_DEFAULT_CLIENT_ID;
     } catch {}
     $("driveDataSaverChk").checked = !!prefs.dataSaver;
     updateDriveConnectedUI(!!driveState.accessToken);
