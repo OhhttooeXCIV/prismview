@@ -189,6 +189,11 @@ const state = {
   savedDirHandle: null,
   rootDirHandle: null,
 
+  // Private Streaming Server (Tailscale / LAN)
+  serverOnline: false,
+  serverFolderName: "",
+  serverActive: false,
+
   // Wave 1: Curation filters, Multi-Select, Compare, Delete
   ratingFilter: 0, // 0=any, 1..5=min, -1=unrated
   tagFilter: "",
@@ -260,6 +265,12 @@ async function ensureItemFile(item) {
     item.mtime = f.lastModified;
     return f;
   }
+  if (item.source === "server" && item.serverUrl) {
+    const resp = await fetch(item.serverUrl);
+    if (!resp.ok) return null;
+    const blob = await resp.blob();
+    return new File([blob], item.name, { type: blob.type || item.mimeType || "application/octet-stream", lastModified: item.mtime || Date.now() });
+  }
   if (item.source === "gdrive" && item.driveId) {
     const blob = await fetchDriveMediaBlob(item);
     if (!blob) return null;
@@ -270,6 +281,9 @@ async function ensureItemFile(item) {
 
 async function getItemThumbUrl(item) {
   if (!item) return null;
+  if (item.source === "server" && item.serverUrl) {
+    return item.serverUrl;
+  }
   if (item.source === "gdrive") {
     if (item.url && urlLRU.has(item.id)) return item.url;
     if (prefs.dataSaver && item.driveThumb) {
@@ -284,6 +298,9 @@ async function getItemThumbUrl(item) {
 
 async function getItemUrl(item, opts = {}) {
   if (!item) return null;
+  if (item.source === "server" && item.serverUrl) {
+    return item.serverUrl;
+  }
   const wantFull = !!opts.fullRes;
 
   // For Google Drive photos in Data-Saver mode, serve crisp ~150KB screen preview until user zooms in!
@@ -2098,6 +2115,7 @@ function finalizeLoadedItems(rawList, folderName, rootDirHandle = null) {
       parentHandle: r.parentHandle || null,
       file: r.file || null,
       source: r.source || "local",
+      serverUrl: r.serverUrl || null,
       driveId: r.driveId || null,
       driveThumb: r.driveThumb || null,
       mimeType: r.mimeType || "",
@@ -2109,6 +2127,10 @@ function finalizeLoadedItems(rawList, folderName, rootDirHandle = null) {
       deleted: false
     });
   }
+
+  state.serverActive = state.items.length > 0 && state.items[0].source === "server";
+  $("serverSyncTopBtn").style.display = state.serverActive ? "inline-flex" : "none";
+  $("serverRefreshBtn").style.display = state.serverActive ? "inline-flex" : "none";
 
   state.hasSubfolders = hasSub;
   if (hasSub && prefs.groupMode !== "folder") {
@@ -3047,19 +3069,25 @@ function requestDeleteItems(items) {
   }
 
   const isDriveBatch = valid.every((it) => it.source === "gdrive" && it.driveId);
+  const isServerBatch = valid.every((it) => it.source === "server" && it.serverUrl);
   const canDriveTrash = isDriveBatch && driveState.accessToken && driveState.writeScope;
   const canDiskDelete = valid.every((it) => it.parentHandle && typeof it.parentHandle.removeEntry === "function");
+  const canRemove = canDiskDelete || canDriveTrash || isServerBatch;
   const diskBtn = $("deleteDiskBtn");
-  diskBtn.disabled = !(canDiskDelete || canDriveTrash);
-  diskBtn.style.opacity = (canDiskDelete || canDriveTrash) ? "1" : "0.4";
-  diskBtn.textContent = isDriveBatch ? "Move to Drive Trash" : "Delete From Disk";
+  diskBtn.disabled = !canRemove;
+  diskBtn.style.opacity = canRemove ? "1" : "0.4";
+  diskBtn.textContent = isDriveBatch
+    ? "Move to Drive Trash"
+    : (isServerBatch ? "Move to Server Trash" : "Delete From Disk");
   $("deleteDiskNote").textContent = isDriveBatch
     ? (canDriveTrash
         ? "Moves these files to your Google Drive Trash (recoverable for 30 days in Drive). Soft-Hide only hides them inside PrismView."
         : "Enable 'Allow Trash delete & Curation JSON sync' in Connect Google Drive to trash files in Drive. Soft-Hide still works.")
-    : (canDiskDelete
-        ? "Permanent disk delete removes these files directly from your folder (cannot be undone). Soft-Hide only hides them inside PrismView."
-        : "Disk delete requires opening via 'Open Media Folder' (File System Access API). You can still Soft-Hide these files inside PrismView.");
+    : isServerBatch
+      ? "Moves these files to _prismview_trash/ inside your server media folder (safely recoverable). Soft-Hide only hides them inside PrismView."
+      : (canDiskDelete
+          ? "Permanent disk delete removes these files directly from your folder (cannot be undone). Soft-Hide only hides them inside PrismView."
+          : "Disk delete requires opening via 'Open Media Folder' (File System Access API). You can still Soft-Hide these files inside PrismView.");
 
   deleteDialog.showModal();
 }
@@ -3119,7 +3147,8 @@ $("deleteDiskBtn").addEventListener("click", async () => {
 
   try {
     const isDriveBatch = list.every((it) => it.source === "gdrive" && it.driveId);
-    if (!isDriveBatch) {
+    const isServerBatch = list.every((it) => it.source === "server" && it.serverUrl);
+    if (!isDriveBatch && !isServerBatch) {
       const permTarget = state.rootDirHandle || list[0].parentHandle;
       if (permTarget && typeof permTarget.requestPermission === "function") {
         let perm = await permTarget.queryPermission({ mode: "readwrite" });
@@ -3134,29 +3163,49 @@ $("deleteDiskBtn").addEventListener("click", async () => {
     let deletedCount = 0;
     let failedCount = 0;
     let favChanged = false;
-    for (const it of list) {
-      try {
-        if (isDriveBatch) {
-          const resp = await driveFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(it.driveId)}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ trashed: true })
-          });
-          if (!resp.ok) throw new Error("Drive trash failed");
-        } else {
-          await it.parentHandle.removeEntry(it.name);
+    if (isServerBatch) {
+      const resp = await fetch("./api/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ paths: list.map((it) => it.relPath), permanent: false })
+      });
+      if (!resp.ok) throw new Error("Server trash failed");
+      const resJson = await resp.json();
+      deletedCount = resJson.deleted || 0;
+      failedCount = resJson.failed || 0;
+      if (deletedCount > 0) {
+        for (const it of list) {
+          it.deleted = true;
+          if (favorites.delete(it.relPath)) favChanged = true;
+          it.url = null;
+          state.selectedIds.delete(it.id);
         }
-        it.deleted = true;
-        if (favorites.delete(it.relPath)) favChanged = true;
-        if (it.url && it.url.startsWith("blob:")) {
-          try { URL.revokeObjectURL(it.url); } catch {}
+      }
+    } else {
+      for (const it of list) {
+        try {
+          if (isDriveBatch) {
+            const resp = await driveFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(it.driveId)}`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ trashed: true })
+            });
+            if (!resp.ok) throw new Error("Drive trash failed");
+          } else {
+            await it.parentHandle.removeEntry(it.name);
+          }
+          it.deleted = true;
+          if (favorites.delete(it.relPath)) favChanged = true;
+          if (it.url && it.url.startsWith("blob:")) {
+            try { URL.revokeObjectURL(it.url); } catch {}
+          }
+          urlLRU.delete(it.id);
+          it.url = null;
+          state.selectedIds.delete(it.id);
+          deletedCount++;
+        } catch {
+          failedCount++;
         }
-        urlLRU.delete(it.id);
-        it.url = null;
-        state.selectedIds.delete(it.id);
-        deletedCount++;
-      } catch {
-        failedCount++;
       }
     }
     if (favChanged) saveFavs();
@@ -3179,7 +3228,9 @@ $("deleteDiskBtn").addEventListener("click", async () => {
       else showScreen("gallery");
     }
 
-    const verb = isDriveBatch ? "Moved to Google Drive Trash" : "Permanently deleted from disk";
+    const verb = isDriveBatch
+      ? "Moved to Google Drive Trash"
+      : (isServerBatch ? "Moved to Server Trash" : "Permanently deleted from disk");
     ping(failedCount
       ? `${verb}: ${deletedCount}; ${failedCount} failed`
       : `${verb}: ${deletedCount} file${deletedCount === 1 ? "" : "s"}`);
@@ -6272,8 +6323,126 @@ function setAmbientSoundscape(mode) {
 $("optSoundscape").addEventListener("change", (e) => setAmbientSoundscape(e.target.value));
 $("wallSoundSelect").addEventListener("change", (e) => setAmbientSoundscape(e.target.value));
 
-// Register ALL commands (including Google Drive + Dev Pack) into Command Palette
+// ---------- Private Streaming Server (Tailscale / LAN) ----------
+async function detectPrivateServer() {
+  try {
+    const resp = await fetch("./api/health", { cache: "no-store" });
+    if (!resp.ok) return;
+    const data = await resp.json();
+    if (!data || !data.ok) return;
+    state.serverOnline = true;
+    state.serverFolderName = data.folderName || "media";
+    $("serverFolderName").textContent = `Private Server: ${state.serverFolderName}`;
+    $("serverBannerSub").textContent = data.mediaExists
+      ? (data.cachedCount != null
+          ? `${data.cachedCount.toLocaleString()} media files ready • 0 MB phone storage • Instant video seeking`
+          : "0 MB phone storage • Instant private streaming & video seeking")
+      : `Folder "${state.serverFolderName}" not found yet — check your server media path`;
+    $("serverBanner").classList.add("show");
+  } catch {}
+}
+
+async function pullServerCuration() {
+  try {
+    const resp = await fetch("./api/curation", { cache: "no-store" });
+    if (!resp.ok) return;
+    const parsed = await resp.json();
+    let merged = 0;
+    if (Array.isArray(parsed.favorites)) {
+      for (const p of parsed.favorites) {
+        if (typeof p === "string") favorites.add(p);
+      }
+      saveFavs();
+    }
+    if (Array.isArray(parsed.curation)) {
+      const batch = [];
+      for (const rec of parsed.curation) {
+        if (!rec || typeof rec.path !== "string") continue;
+        const existing = getCur(rec.path);
+        batch.push({
+          path: rec.path,
+          rating: Math.max(rec.rating || 0, existing.rating || 0),
+          tags: [...new Set([...existing.tags, ...(rec.tags || [])])],
+          albums: [...new Set([...existing.albums, ...(rec.albums || [])])],
+          note: rec.note || existing.note,
+          hidden: typeof rec.hidden === "boolean" ? rec.hidden : existing.hidden
+        });
+        merged++;
+      }
+      await putCurBatch(batch);
+    }
+    if (merged > 0 || (parsed.favorites && parsed.favorites.length)) {
+      buildGroups();
+      rebuildActiveList(true);
+      ping(`Synced curation from Private Server (${merged} records)`);
+    }
+  } catch {}
+}
+
+async function pushServerCuration() {
+  if (!state.serverOnline) {
+    ping("Private Server is not connected");
+    return;
+  }
+  try {
+    ping("Syncing curation to Private Server…");
+    const resp = await fetch("./api/curation", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        app: "PrismView",
+        version: 2,
+        syncedAt: new Date().toISOString(),
+        favorites: [...favorites],
+        curation: [...curationMap.values()]
+      })
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    ping("Curation saved to Private Server (prismview-curation.json)");
+  } catch (err) {
+    ping(`Server sync failed: ${err.message || err}`);
+  }
+}
+
+async function loadFromPrivateServer(refresh = false) {
+  try {
+    setScanProgress(refresh ? "Rescanning Private Server folder…" : "Indexing Private Server library…", 25);
+    const resp = await fetch(refresh ? "./api/index?refresh=1" : "./api/index", { cache: "no-store" });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    const raw = (data.items || []).map((it) => ({
+      name: it.name,
+      relPath: it.relPath,
+      type: it.type,
+      size: it.size,
+      mtime: it.mtime,
+      source: "server",
+      serverUrl: `./api/media?path=${encodeURIComponent(it.relPath)}`
+    }));
+    setScanProgress(`Indexed ${raw.length.toLocaleString()} items`, 100);
+    if (!raw.length) {
+      ping(`No supported media found in ${data.folderName || "server folder"}`);
+      return;
+    }
+    finalizeLoadedItems(raw, `${data.folderName || "media"} (Private)`, null);
+    await pullServerCuration();
+  } catch (err) {
+    scanProgress.classList.remove("show");
+    ping(`Could not load from Private Server: ${err.message || err}`);
+  }
+}
+
+$("serverLoadBtn").addEventListener("click", () => loadFromPrivateServer(false));
+$("serverRefreshBtn").addEventListener("click", () => loadFromPrivateServer(true));
+$("serverSyncTopBtn").addEventListener("click", pushServerCuration);
+
+// Register ALL commands (including Private Server + Google Drive + Dev Pack) into Command Palette
 window.__pvExtraCommands = () => [
+  ...(state.serverOnline ? [
+    { title: "Stream Private Server Library", sub: `Load ${state.serverFolderName || "media"} via Tailscale / LAN (0 MB phone storage)`, kbd: "", run: () => loadFromPrivateServer(false) },
+    { title: "Rescan Private Server Folder", sub: "Refresh file index after adding new media", kbd: "", run: () => loadFromPrivateServer(true) },
+    { title: "Sync Curation to Private Server", sub: "Save favorites, ratings, tags & albums to prismview-curation.json", kbd: "", run: pushServerCuration }
+  ] : []),
   { title: "Connect Google Drive (1 TB • Data-Saver)", sub: "Stream cloud folders with 0 MB phone storage", kbd: "", run: openDriveDialog },
   ...(driveState.activeFolderId ? [{ title: "Sync Curation to Google Drive", sub: "Upload favorites, ratings, tags & albums JSON", kbd: "", run: pushDriveCuration }] : []),
   { title: "New Smart Dynamic Playlist", sub: "Create auto-updating rules playlist (rating/type/mood/size)", kbd: "", run: () => $("newSmartPlaylistBtn").click() },
@@ -6503,6 +6672,9 @@ async function init() {
     $("reconnectName").textContent = `Last folder: ${lastHandle.name}`;
     $("reconnectBanner").classList.add("show");
   }
+
+  // Silently detect Private Streaming Server (Tailscale / LAN / localhost)
+  detectPrivateServer();
 }
 
 init();

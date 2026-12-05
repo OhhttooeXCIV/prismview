@@ -34,6 +34,13 @@
         <svg class="ic sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         <span>Ctrl+K</span>
       </button>
+      <button class="btn sm ok" id="serverSyncTopBtn" type="button" style="display:none" title="Sync favorites, ratings, tags &amp; albums to Private Server">
+        <span>⚡ Sync</span>
+      </button>
+      <button class="btn sm" id="serverRefreshBtn" type="button" style="display:none" title="Rescan Private Server folder for new media">
+        <span>↻</span>
+        <span class="hide-sm">Rescan</span>
+      </button>
       <button class="btn sm ok" id="driveSyncTopBtn" type="button" style="display:none" title="Sync favorites, ratings, tags &amp; albums to Google Drive">
         <span>☁ Sync</span>
       </button>
@@ -84,6 +91,17 @@
             Open any folder (including massive libraries) or drag-and-drop it right onto this window.
             Enjoy instant lazy loading, smart auto-series grouping, precision cursor/pinch zoom with minimap, filmstrip scrubbing, and cinema mode.
           </p>
+
+          <div class="reconnect-banner" id="serverBanner">
+            <div class="reconnect-info">
+              <strong id="serverFolderName">Private Server Ready</strong>
+              <span id="serverBannerSub">0 MB phone storage • Instant private streaming &amp; video seeking</span>
+            </div>
+            <button class="btn primary sm" id="serverLoadBtn" type="button">
+              <svg class="ic sm" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              Stream Library
+            </button>
+          </div>
 
           <div class="reconnect-banner" id="reconnectBanner">
             <div class="reconnect-info">

@@ -2,7 +2,7 @@
 
 A zero-dependency, modular, security-hardened web studio built to browse, zoom, curate, compare, and enjoy massive photo, GIF, and video libraries (**50,000+ files**) directly from local folders or your **Google Drive (1 TB+)** — with **0 MB phone storage** and **no build step**.
 
-Live app (GitHub Pages): **https://ohhttooexciv.github.io/prismview/**
+**Private Mode (Zero Public URL)**: Runs locally or over your private **Tailscale** mesh VPN (`npm start` or `node server.js "G:\My Drive\media"`). Public GitHub Pages is disabled and this repository is Private.
 
 ## Highlights
 
@@ -23,6 +23,7 @@ Live app (GitHub Pages): **https://ohhttooexciv.github.io/prismview/**
 
 ```text
 prismview/
+├── server.js                   # Zero-dependency Private Streaming Server (Tailscale/LAN + HTTP 206)
 ├── index.html                  # Semantic HTML shell + strict Content-Security-Policy
 ├── styles/
 │   ├── tokens.css              # Design tokens, themes (Obsidian / Midnight / OLED), reset
@@ -36,12 +37,20 @@ prismview/
 │   ├── zipWriter.js            # Zero-dependency PKZIP store-mode writer & IEEE 802.3 CRC-32
 │   ├── vision.js               # 64-bit dHash, Hamming Union-Find clustering & palette harmony
 │   ├── storage.js              # IndexedDB v2 & localStorage persistence layer
+│   ├── serverHelpers.js        # Path confinement, MIME lookup & RFC 7233 byte-range parser
+│   ├── smartPlaylists.js       # Rule-based dynamic playlists
+│   ├── collage.js              # High-res 2x2 / 3x2 / 3x3 / Hero+3 collage engine
+│   ├── exif.js                 # Pure binary JPEG EXIF parser
+│   ├── ambientAudio.js         # Web Audio ambient soundscape synthesizer
+│   ├── vault.js                # Salted SHA-256 Privacy Shield PIN lock
 │   └── app.js                  # Main UI orchestrator (ES Module)
 ├── tests/
 │   ├── utils.test.js           # Unit tests for utilities, series & Drive parsers
 │   ├── zoomMath.test.js        # Unit tests for zoom invariant, Loupe & aspect-locked crop
 │   ├── zipWriter.test.js       # Unit tests for CRC-32 & PKZIP binary structure
 │   ├── vision.test.js          # Unit tests for dHash, clustering (incl. 3k+ 4-band) & moods
+│   ├── devFeatures.test.js     # Unit tests for Smart Playlists, Collage, EXIF, Audio & Vault
+│   ├── server.test.js          # Unit & live HTTP tests for Private Server & traversal defense
 │   └── integrity.test.js       # DOM ID integrity, CSP security audit & module syntax check
 ├── .github/workflows/ci.yml    # GitHub Actions CI running `npm test` on every push & PR
 └── package.json                # Node 20+ native test runner scripts (`npm test`, `npm start`)
@@ -55,9 +64,13 @@ prismview/
   ```bash
   npm test
   ```
-- **Run Locally Over HTTP**:
+- **Run Private Streaming Server (Local / Tailscale VPN / Google Drive Desktop Stream)**:
   ```bash
+  # Serve local ./media folder
   npm start
+
+  # Or stream directly from Google Drive for Desktop ("Stream files" mode — 1 TB cloud, 0 MB phone storage)
+  node server.js "G:\My Drive\media"
   ```
 
 *This repository contains no media files — everything stays 100% private on your local device or personal Google Drive.*
