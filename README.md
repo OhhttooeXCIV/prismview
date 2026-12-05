@@ -65,6 +65,7 @@ prismview/
   npm test
   ```
 - **Run Private Streaming Server (Local / Tailscale VPN / Google Drive Desktop Stream)**:
+  - **1-Click Windows Launcher**: Double-click `Start-PrismView.bat` (auto-detects `G:\My Drive\media` if Google Drive Desktop is mounted, otherwise serves `./media`; or drag-and-drop any folder onto the `.bat` file).
   ```bash
   # Serve local ./media folder
   npm start
