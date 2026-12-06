@@ -13,11 +13,12 @@ export const DRIVE_CURATION_FILE = "prismview-curation.json";
 export const DRIVE_DEFAULT_CLIENT_ID = "558603459403-2vjaepjhh5pl2ch1pudq5mtfkpss962c.apps.googleusercontent.com";
 
 export const IDB_NAME = "prismview_db";
-export const IDB_VERSION = 2;
+export const IDB_VERSION = 3;
 export const IDB_STORE = "handles";
 export const IDB_CURATION = "curation";
 export const IDB_META = "mediaMeta";
 export const IDB_SESSIONS = "sessions";
+export const IDB_SOUNDS = "customSounds";
 
 export const BATCH_SIZE = 60;
 export const MAX_LRU_URLS = 240;

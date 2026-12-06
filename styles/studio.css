@@ -543,3 +543,41 @@ dialog.collage-dialog {
 .vault-pin-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .vault-err { font-size: 12px; color: var(--danger); min-height: 16px; }
 
+
+/* Soundscape & Custom Audio Controls */
+.sound-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.custom-sound-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: -4px 0 10px;
+  padding: 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.custom-sound-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.custom-sound-row .cs-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.custom-sound-row .cs-badge {
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  opacity: 0.78;
+}

@@ -144,6 +144,47 @@ describe("Feature 4: Ambient Soundscape Engine", () => {
     assert.equal(s.volume, 0);
     assert.equal(s.start("rain"), "off");
   });
+
+  it("stops active synth nodes synchronously, cancels gain ramps, suspends context & manages custom tracks", () => {
+    const s = new AmbientSoundscape();
+    let stopped = 0, disconnected = 0, cancelled = false, zeroed = false, suspended = false, paused = false;
+    s.ctx = {
+      currentTime: 10,
+      state: "running",
+      suspend() { suspended = true; this.state = "suspended"; }
+    };
+    s.masterGain = {
+      gain: {
+        cancelScheduledValues() { cancelled = true; },
+        setValueAtTime(v) { if (v === 0) zeroed = true; }
+      }
+    };
+    s.activeNodes.push(
+      { stop() { stopped++; }, disconnect() { disconnected++; } },
+      { disconnect() { disconnected++; } }
+    );
+    s.customAudio = { pause() { paused = true; }, currentTime: 5, removeAttribute() {}, load() {} };
+    s.mode = "rain";
+
+    const res = s.stop();
+    assert.equal(res, "off");
+    assert.equal(s.mode, "off");
+    assert.equal(s.activeNodes.length, 0);
+    assert.equal(stopped, 1);
+    assert.equal(disconnected, 2);
+    assert.equal(cancelled, true);
+    assert.equal(zeroed, true);
+    assert.equal(suspended, true);
+    assert.equal(paused, true);
+    assert.equal(s.customAudio, null);
+
+    // Custom track registration & removal
+    const tr = s.registerCustomTrack({ id: "t1", name: "Ocean Waves", url: "./api/sounds/ocean.mp3", source: "server" });
+    assert.equal(tr.id, "t1");
+    assert.equal(s.listCustomTracks().length, 1);
+    s.unregisterCustomTrack("t1");
+    assert.equal(s.listCustomTracks().length, 0);
+  });
 });
 
 describe("Feature 5: Salted SHA-256 Privacy Vault PIN", () => {

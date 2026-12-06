@@ -2,7 +2,7 @@
 
 import {
   DEFAULT_PREFS, PREFS_KEY, FAVS_KEY,
-  IDB_NAME, IDB_VERSION, IDB_STORE, IDB_CURATION, IDB_META, IDB_SESSIONS
+  IDB_NAME, IDB_VERSION, IDB_STORE, IDB_CURATION, IDB_META, IDB_SESSIONS, IDB_SOUNDS
 } from "./config.js";
 import { clamp } from "./utils.js";
 
@@ -42,6 +42,7 @@ export function openHandleDB() {
       if (!db.objectStoreNames.contains(IDB_CURATION)) db.createObjectStore(IDB_CURATION, { keyPath: "path" });
       if (!db.objectStoreNames.contains(IDB_META)) db.createObjectStore(IDB_META, { keyPath: "path" });
       if (!db.objectStoreNames.contains(IDB_SESSIONS)) db.createObjectStore(IDB_SESSIONS, { keyPath: "folder" });
+      if (!db.objectStoreNames.contains(IDB_SOUNDS)) db.createObjectStore(IDB_SOUNDS, { keyPath: "id" });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -179,5 +180,49 @@ export async function getSessionRecord(key) {
     });
   } catch {
     return null;
+  }
+}
+
+export async function saveCustomSoundRecord(record) {
+  try {
+    const db = await openHandleDB();
+    await new Promise((resolve) => {
+      const tx = db.transaction(IDB_SOUNDS, "readwrite");
+      tx.objectStore(IDB_SOUNDS).put(record);
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); resolve(); };
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function loadCustomSoundRecords() {
+  try {
+    const db = await openHandleDB();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(IDB_SOUNDS, "readonly");
+      const req = tx.objectStore(IDB_SOUNDS).getAll();
+      req.onsuccess = () => { db.close(); resolve(req.result || []); };
+      req.onerror = () => { db.close(); resolve([]); };
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function deleteCustomSoundRecord(id) {
+  try {
+    const db = await openHandleDB();
+    await new Promise((resolve) => {
+      const tx = db.transaction(IDB_SOUNDS, "readwrite");
+      tx.objectStore(IDB_SOUNDS).delete(id);
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); resolve(); };
+    });
+    return true;
+  } catch {
+    return false;
   }
 }

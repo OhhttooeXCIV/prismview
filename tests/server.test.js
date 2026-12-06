@@ -5,7 +5,10 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawn } from "node:child_process";
-import { mimeForPath, safeResolveUnderRoot, parseByteRange } from "../src/serverHelpers.js";
+import {
+  mimeForPath, safeResolveUnderRoot, parseByteRange,
+  isAllowedAudioFilename, sanitizeSoundFilename
+} from "../src/serverHelpers.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 
@@ -44,6 +47,15 @@ describe("serverHelpers — MIME, path confinement & HTTP 206 ranges", () => {
     assert.deepEqual(parseByteRange("bytes=600-200", 1000), { invalid: true });
     assert.equal(parseByteRange("items=0-5", 1000), null);
     assert.equal(parseByteRange("bytes=-", 1000), null);
+  });
+
+  it("validates and sanitizes custom audio filenames", () => {
+    assert.equal(isAllowedAudioFilename("rain.mp3"), true);
+    assert.equal(isAllowedAudioFilename("chill.WAV"), true);
+    assert.equal(isAllowedAudioFilename("script.js"), false);
+    assert.equal(sanitizeSoundFilename("../evil.mp3"), "evil.mp3");
+    assert.equal(sanitizeSoundFilename("bad.exe"), null);
+    assert.equal(sanitizeSoundFilename(".hidden.mp3"), null);
   });
 
   it("passes Node syntax check on server.js", () => {
@@ -129,7 +141,27 @@ describe("server.js live HTTP smoke test", () => {
     const loadedCur = await (await fetch(`${base}/api/curation`)).json();
     assert.deepEqual(loadedCur.favorites, ["album/clip.mp4"]);
 
-    // 6. Safe trash move into _prismview_trash/
+    // 6. Custom sound upload, list, range stream & delete
+    const upSound = await fetch(`${base}/api/sounds?name=${encodeURIComponent("ocean.mp3")}`, {
+      method: "POST",
+      headers: { "Content-Type": "audio/mpeg" },
+      body: Buffer.from("ID3FAKEAUDIO")
+    });
+    assert.equal(upSound.status, 200);
+    const soundList = await (await fetch(`${base}/api/sounds`)).json();
+    assert.equal(soundList.sounds.length, 1);
+    assert.equal(soundList.sounds[0].name, "ocean");
+    const streamSound = await fetch(`${base}/api/sounds/ocean.mp3`);
+    assert.equal(streamSound.status, 200);
+    assert.equal(await streamSound.text(), "ID3FAKEAUDIO");
+    const delSound = await fetch(`${base}/api/sounds/ocean.mp3`, { method: "DELETE" });
+    assert.equal(delSound.status, 200);
+
+    // 7. Thumbnail endpoint blocks traversal and serves valid fallback for small files
+    const badThumb = await fetch(`${base}/api/thumb?path=${encodeURIComponent("../package.json")}`);
+    assert.equal(badThumb.status, 400);
+
+    // 8. Safe trash move into _prismview_trash/
     const delRes = await fetch(`${base}/api/delete`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

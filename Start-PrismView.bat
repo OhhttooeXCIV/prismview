@@ -19,7 +19,7 @@ if "%TARGET_DIR%"=="" if not "%PRISMVIEW_MEDIA_DIR%"=="" set "TARGET_DIR=%PRISMV
 if "%TARGET_DIR%"=="" if exist "G:\My Drive\media\" set "TARGET_DIR=G:\My Drive\media"
 if "%TARGET_DIR%"=="" set "TARGET_DIR=%~dp0media"
 
-if "%PRISMVIEW_PORT%"=="" set "PRISMVIEW_PORT=3000"
+if "%PRISMVIEW_PORT%"=="" set "PRISMVIEW_PORT=3131"
 
 echo.
 echo  ============================================================

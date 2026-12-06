@@ -1,4 +1,5 @@
-// Feature 4: Zero-Asset Web Audio API Ambient Soundscape Generator (Rain, Space Drone, Lo-Fi Vinyl)
+// Feature 4: Web Audio API Ambient Soundscape + Custom Audio Tracks Engine
+// Instant guaranteed stop (cancels scheduled ramps, disconnects all nodes, suspends context & pauses custom audio).
 
 export const SOUNDSCAPE_MODES = Object.freeze(["off", "rain", "space", "lofi"]);
 
@@ -7,8 +8,10 @@ export class AmbientSoundscape {
     this.ctx = null;
     this.masterGain = null;
     this.activeNodes = [];
+    this.customAudio = null;
+    this.customTracks = new Map(); // id -> { id, name, url, source }
     this.mode = "off";
-    this.volume = 0.25;
+    this.volume = 0.35;
   }
 
   _ensureCtx() {
@@ -20,42 +23,129 @@ export class AmbientSoundscape {
       this.masterGain.gain.value = 0;
       this.masterGain.connect(this.ctx.destination);
     }
-    if (this.ctx.state === "suspended") this.ctx.resume();
+    if (this.ctx.state === "suspended") {
+      try { this.ctx.resume(); } catch {}
+    }
     return true;
+  }
+
+  registerCustomTrack(track) {
+    if (!track || !track.id || !track.url) return null;
+    const rec = {
+      id: String(track.id),
+      name: String(track.name || "Custom Sound"),
+      url: String(track.url),
+      source: track.source || "local"
+    };
+    this.customTracks.set(rec.id, rec);
+    return rec;
+  }
+
+  unregisterCustomTrack(id) {
+    const key = String(id || "");
+    if (this.mode === `custom:${key}`) {
+      this.stop();
+    }
+    const existing = this.customTracks.get(key);
+    if (existing && existing.url && existing.url.startsWith("blob:")) {
+      try { URL.revokeObjectURL(existing.url); } catch {}
+    }
+    this.customTracks.delete(key);
+  }
+
+  listCustomTracks() {
+    return [...this.customTracks.values()];
+  }
+
+  _stopCustomAudio() {
+    if (!this.customAudio) return;
+    try {
+      this.customAudio.pause();
+      this.customAudio.currentTime = 0;
+      this.customAudio.removeAttribute("src");
+      this.customAudio.load();
+    } catch {}
+    this.customAudio = null;
+  }
+
+  _stopWebAudioNodes() {
+    const toStop = this.activeNodes.splice(0, this.activeNodes.length);
+    for (const n of toStop) {
+      try { n.stop?.(); } catch {}
+      try { n.disconnect?.(); } catch {}
+    }
+    if (this.masterGain && this.ctx) {
+      try {
+        const now = this.ctx.currentTime;
+        this.masterGain.gain.cancelScheduledValues(now);
+        this.masterGain.gain.setValueAtTime(0, now);
+      } catch {}
+    }
   }
 
   stop() {
     this.mode = "off";
-    if (this.masterGain && this.ctx) {
-      try {
-        this.masterGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.12);
-      } catch {}
+    this._stopCustomAudio();
+    this._stopWebAudioNodes();
+    if (this.ctx && this.ctx.state === "running") {
+      try { this.ctx.suspend(); } catch {}
     }
-    const toStop = this.activeNodes.splice(0, this.activeNodes.length);
-    setTimeout(() => {
-      for (const n of toStop) {
-        try { n.stop?.(); } catch {}
-        try { n.disconnect?.(); } catch {}
-      }
-    }, 350);
+    return "off";
   }
 
   setVolume(v) {
     this.volume = Math.max(0, Math.min(1, Number(v) || 0));
-    if (this.masterGain && this.ctx && this.mode !== "off") {
-      this.masterGain.gain.setTargetAtTime(this.volume * 0.35, this.ctx.currentTime, 0.08);
+    if (this.customAudio) {
+      this.customAudio.volume = this.volume;
+    }
+    if (this.masterGain && this.ctx && this.mode !== "off" && !this.mode.startsWith("custom:")) {
+      try {
+        const now = this.ctx.currentTime;
+        this.masterGain.gain.cancelScheduledValues(now);
+        this.masterGain.gain.setTargetAtTime(this.volume * 0.35, now, 0.05);
+      } catch {}
     }
   }
 
   start(mode) {
-    if (!mode || mode === "off") { this.stop(); return "off"; }
-    if (!this._ensureCtx()) return "off";
-    this.stop();
+    if (!mode || mode === "off") {
+      return this.stop();
+    }
+
+    // Stop any previous synth or custom track cleanly and synchronously first
+    this._stopCustomAudio();
+    this._stopWebAudioNodes();
+
+    // Custom audio track playback
+    if (String(mode).startsWith("custom:")) {
+      const id = String(mode).slice(7);
+      const track = this.customTracks.get(id);
+      if (!track || typeof Audio === "undefined") {
+        this.mode = "off";
+        return "off";
+      }
+      if (this.ctx && this.ctx.state === "running") {
+        try { this.ctx.suspend(); } catch {}
+      }
+      const el = new Audio(track.url);
+      el.loop = true;
+      el.volume = this.volume;
+      el.preload = "auto";
+      this.customAudio = el;
+      this.mode = `custom:${id}`;
+      el.play().catch(() => {});
+      return this.mode;
+    }
+
+    // Built-in Web Audio synth modes
+    if (!SOUNDSCAPE_MODES.includes(mode) || !this._ensureCtx()) {
+      this.mode = "off";
+      return "off";
+    }
     this.mode = mode;
 
     const ctx = this.ctx;
     if (mode === "rain") {
-      // Filtered pink-ish noise for gentle warm rain
       const bufSize = ctx.sampleRate * 3;
       const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
       const data = buf.getChannelData(0);
@@ -78,7 +168,6 @@ export class AmbientSoundscape {
       src.start();
       this.activeNodes.push(src, lp);
     } else if (mode === "space") {
-      // Soft detuned harmonic fifth ambient pad (C2 + G2 + D3)
       const freqs = [65.41, 98.0, 146.83];
       for (const f of freqs) {
         const osc = ctx.createOscillator();
@@ -92,7 +181,6 @@ export class AmbientSoundscape {
         this.activeNodes.push(osc, g);
       }
     } else if (mode === "lofi") {
-      // Soft vinyl warmth + faint crackle pops
       const bufSize = ctx.sampleRate * 4;
       const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
       const data = buf.getChannelData(0);
@@ -114,7 +202,10 @@ export class AmbientSoundscape {
       this.activeNodes.push(src, bp);
     }
 
-    this.masterGain.gain.setTargetAtTime(this.volume * 0.35, ctx.currentTime, 0.25);
+    const now = ctx.currentTime;
+    this.masterGain.gain.cancelScheduledValues(now);
+    this.masterGain.gain.setValueAtTime(0, now);
+    this.masterGain.gain.linearRampToValueAtTime(this.volume * 0.35, now + 0.18);
     return this.mode;
   }
 }

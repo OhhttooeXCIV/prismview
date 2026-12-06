@@ -21,7 +21,8 @@ import {
   loadPrefs, savePrefs, loadFavs, saveFavsToStorage,
   openHandleDB, saveLastDirHandle, loadLastDirHandle,
   hydrateCurationMap, persistCurationBatch,
-  hydrateMetaMap, persistMetaBatch
+  hydrateMetaMap, persistMetaBatch,
+  saveCustomSoundRecord, loadCustomSoundRecords, deleteCustomSoundRecord
 } from "./storage.js";
 import { loadSmartPlaylists, saveCustomSmartPlaylists, runSmartPlaylist } from "./smartPlaylists.js";
 import { renderCollageCanvas } from "./collage.js";
@@ -279,10 +280,78 @@ async function ensureItemFile(item) {
   return null;
 }
 
+// ---------- Fast Local Thumbnail Generator (4-way worker queue for >300KB local images) ----------
+const localThumbLRU = new Map(); // itemId -> blobUrl
+const MAX_LOCAL_THUMBS = 320;
+let activeLocalThumbJobs = 0;
+const localThumbQueue = [];
+
+function runNextLocalThumb() {
+  while (activeLocalThumbJobs < 4 && localThumbQueue.length) {
+    const job = localThumbQueue.shift();
+    activeLocalThumbJobs++;
+    (async () => {
+      try {
+        const f = await ensureItemFile(job.item);
+        if (!f) { job.resolve(null); return; }
+        if (f.size < 300 * 1024 || typeof createImageBitmap !== "function") {
+          job.resolve(await getItemUrl(job.item));
+          return;
+        }
+        const bmp = await createImageBitmap(f, { resizeWidth: 420, resizeQuality: "medium" });
+        let blob = null;
+        if (typeof OffscreenCanvas !== "undefined") {
+          const oc = new OffscreenCanvas(bmp.width, bmp.height);
+          oc.getContext("2d").drawImage(bmp, 0, 0);
+          blob = await oc.convertToBlob({ type: "image/jpeg", quality: 0.78 });
+        } else {
+          const c = document.createElement("canvas");
+          c.width = bmp.width;
+          c.height = bmp.height;
+          c.getContext("2d").drawImage(bmp, 0, 0);
+          blob = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.78));
+        }
+        bmp.close?.();
+        if (!blob) { job.resolve(await getItemUrl(job.item)); return; }
+        const url = URL.createObjectURL(blob);
+        localThumbLRU.set(job.item.id, url);
+        if (localThumbLRU.size > MAX_LOCAL_THUMBS) {
+          const firstKey = localThumbLRU.keys().next().value;
+          const oldUrl = localThumbLRU.get(firstKey);
+          localThumbLRU.delete(firstKey);
+          try { URL.revokeObjectURL(oldUrl); } catch {}
+        }
+        job.resolve(url);
+      } catch {
+        job.resolve(await getItemUrl(job.item));
+      } finally {
+        activeLocalThumbJobs--;
+        runNextLocalThumb();
+      }
+    })();
+  }
+}
+
+function getLocalDownscaledThumb(item) {
+  if (localThumbLRU.has(item.id)) {
+    const u = localThumbLRU.get(item.id);
+    localThumbLRU.delete(item.id);
+    localThumbLRU.set(item.id, u);
+    return Promise.resolve(u);
+  }
+  if (item._thumbPromise) return item._thumbPromise;
+  item._thumbPromise = new Promise((resolve) => {
+    localThumbQueue.push({ item, resolve });
+    runNextLocalThumb();
+  }).finally(() => { item._thumbPromise = null; });
+  return item._thumbPromise;
+}
+
 async function getItemThumbUrl(item) {
   if (!item) return null;
-  if (item.source === "server" && item.serverUrl) {
-    return item.serverUrl;
+  if (item.source === "server") {
+    if (item.type === "image" && item.serverThumbUrl) return item.serverThumbUrl;
+    if (item.serverUrl) return item.serverUrl;
   }
   if (item.source === "gdrive") {
     if (item.url && urlLRU.has(item.id)) return item.url;
@@ -292,6 +361,9 @@ async function getItemThumbUrl(item) {
     if (item.driveThumb && item.type === "video") {
       return resizeDriveThumb(item.driveThumb, 420);
     }
+  }
+  if (item.source === "local" && item.type === "image" && !(item.url && urlLRU.has(item.id))) {
+    return getLocalDownscaledThumb(item);
   }
   return getItemUrl(item);
 }
@@ -356,6 +428,12 @@ function revokeAllUrls() {
     item.url = null;
   }
   urlLRU.clear();
+  for (const u of localThumbLRU.values()) {
+    if (u && u.startsWith("blob:")) {
+      try { URL.revokeObjectURL(u); } catch {}
+    }
+  }
+  localThumbLRU.clear();
 }
 
 // ---------- Apply Preferences ----------
@@ -655,37 +733,61 @@ const tileObserver = new IntersectionObserver((entries) => {
     if (!item) continue;
     hydrateTile(tile, item);
   }
-}, { root: galleryScroll, rootMargin: "700px 0px" });
+}, { root: galleryScroll, rootMargin: "260px 0px" });
 
 const sentinelObserver = new IntersectionObserver((entries) => {
   if (entries.some((e) => e.isIntersecting)) {
     appendGalleryBatch();
   }
-}, { root: galleryScroll, rootMargin: "900px 0px" });
+}, { root: galleryScroll, rootMargin: "600px 0px" });
 
 sentinelObserver.observe(gallerySentinel);
 
 async function hydrateTile(tile, item) {
   const mediaEl = tile.querySelector("img, video");
   if (!mediaEl) return;
-  if (mediaEl.dataset.loadedUrl && mediaEl.dataset.loadedUrl === item.url && item.url) return;
+  if (mediaEl.dataset.hydrated === "1") {
+    tileObserver.unobserve(tile);
+    return;
+  }
+
+  // On Private Server, don't let gallery video tiles steal HTTP sockets from images while scrolling!
+  if (item.type === "video" && item.source === "server") {
+    mediaEl.preload = "none";
+    mediaEl.dataset.lazyVideoUrl = item.serverUrl || "";
+    mediaEl.dataset.hydrated = "1";
+    tile.classList.add("loaded");
+    tileObserver.unobserve(tile);
+    return;
+  }
 
   const url = await getItemThumbUrl(item);
   if (!url || !tile.isConnected) return;
+  if (mediaEl.dataset.loadedUrl === url) {
+    tileObserver.unobserve(tile);
+    return;
+  }
 
   mediaEl.dataset.loadedUrl = url;
+  mediaEl.dataset.hydrated = "1";
   if (item.type === "video") {
     if (item.source === "gdrive" && url.startsWith("http")) {
-      // Show Drive's lightweight video poster thumbnail in gallery (zero video data downloaded while scrolling!)
       mediaEl.poster = url;
       tile.classList.add("loaded");
     } else {
       if (mediaEl.src !== url) mediaEl.src = url;
       tile.classList.add("loaded");
     }
+    tileObserver.unobserve(tile);
   } else {
     mediaEl.referrerPolicy = "no-referrer";
+    mediaEl.loading = "lazy";
     mediaEl.onerror = async () => {
+      if (item.source === "server" && !mediaEl.dataset.fbTried && item.serverUrl && mediaEl.src !== item.serverUrl) {
+        mediaEl.dataset.fbTried = "1";
+        mediaEl.src = item.serverUrl;
+        return;
+      }
       if (item.source === "gdrive" && !mediaEl.dataset.fbTried) {
         mediaEl.dataset.fbTried = "1";
         const fb = await getItemUrl(item, { fullRes: true });
@@ -693,15 +795,17 @@ async function hydrateTile(tile, item) {
       }
     };
     mediaEl.onload = () => {
-      if (item.source !== "gdrive" || !prefs.dataSaver) {
+      if ((item.source !== "gdrive" || !prefs.dataSaver) && item.source !== "server") {
         item.w = mediaEl.naturalWidth || item.w;
         item.h = mediaEl.naturalHeight || item.h;
       }
       tile.classList.add("loaded");
+      tileObserver.unobserve(tile);
     };
     if (mediaEl.src !== url) mediaEl.src = url;
     if (mediaEl.complete && mediaEl.naturalWidth) {
       tile.classList.add("loaded");
+      tileObserver.unobserve(tile);
     }
   }
 }
@@ -736,6 +840,10 @@ function createTileElement(item, listIndex) {
     tile.appendChild(v);
 
     tile.addEventListener("pointerenter", () => {
+      if (!v.src && v.dataset.lazyVideoUrl) {
+        v.preload = "metadata";
+        v.src = v.dataset.lazyVideoUrl;
+      }
       if (v.src) v.play().catch(() => {});
     });
     tile.addEventListener("pointerleave", () => {
@@ -1595,31 +1703,40 @@ function setCinemaMode(on) {
   updateMinimap();
 }
 
-// ---------- Preloader (idx-2 .. idx+2) ----------
+// ---------- Preloader (idx+1, idx-1 deferred so active photo always wins bandwidth) ----------
 const preloadImgs = [];
-async function preloadNeighbors() {
+let preloadTimer = 0;
+function preloadNeighbors() {
   refreshPinnedIds();
+  clearTimeout(preloadTimer);
   const n = state.activeList.length;
   if (n < 2) return;
-  preloadImgs.length = 0;
-  const offsets = [1, -1, 2, -2];
-  for (const off of offsets) {
-    const idx = (state.idx + off + n) % n;
-    const it = state.items[state.activeList[idx]];
-    if (!it || it.type === "video") continue;
-    const url = await getItemUrl(it);
-    if (!url) continue;
-    const img = new Image();
-    img.decoding = "async";
-    img.src = url;
-    preloadImgs.push(img);
-  }
+  const capturedIdx = state.idx;
+  preloadTimer = setTimeout(async () => {
+    if (state.idx !== capturedIdx || state.screen !== "viewer") return;
+    preloadImgs.length = 0;
+    const offsets = [1, -1];
+    for (const off of offsets) {
+      const idx = (capturedIdx + off + n) % n;
+      const it = state.items[state.activeList[idx]];
+      if (!it || it.type === "video") continue;
+      const url = await getItemUrl(it);
+      if (!url || state.idx !== capturedIdx) continue;
+      const img = new Image();
+      img.decoding = "async";
+      img.fetchPriority = "low";
+      img.src = url;
+      preloadImgs.push(img);
+    }
+  }, 140);
 }
 
 // ---------- Viewer Render ----------
 function pauseActiveVideo() {
   const v = mediaWrap.querySelector("video");
-  if (v && !v.paused) v.pause();
+  if (v) {
+    try { v.pause(); } catch {}
+  }
 }
 
 async function renderViewer() {
@@ -1722,6 +1839,7 @@ async function renderViewer() {
     img.alt = it.name;
     img.decoding = "async";
     img.loading = "eager";
+    img.fetchPriority = "high";
 
     img.onerror = async () => {
       if (token !== state.viewerLoadToken || it.source !== "gdrive" || img.dataset.fbTried) return;
@@ -2058,9 +2176,7 @@ function setPrivacyBlur(on) {
   if (on) {
     pauseActiveVideo();
     stopSlideshow();
-    soundscape.stop();
-    $("optSoundscape").value = "off";
-    $("wallSoundSelect").value = "off";
+    setAmbientSoundscape("off");
     if (wallState.open) {
       clearInterval(wallState.timer);
       $("livingWall").querySelectorAll("video").forEach((v) => v.pause());
@@ -2116,6 +2232,7 @@ function finalizeLoadedItems(rawList, folderName, rootDirHandle = null) {
       file: r.file || null,
       source: r.source || "local",
       serverUrl: r.serverUrl || null,
+      serverThumbUrl: r.serverThumbUrl || null,
       driveId: r.driveId || null,
       driveThumb: r.driveThumb || null,
       mimeType: r.mimeType || "",
@@ -6313,15 +6430,204 @@ async function saveCollage(mime) {
 $("collageSaveJpgBtn").addEventListener("click", () => saveCollage("image/jpeg"));
 $("collageSavePngBtn").addEventListener("click", () => saveCollage("image/png"));
 
-// Ambient Soundscape sync between Settings & Living Wall
-function setAmbientSoundscape(mode) {
-  const actual = soundscape.start(mode);
-  $("optSoundscape").value = actual;
-  $("wallSoundSelect").value = actual;
-  if (actual !== "off") ping(`Ambient Soundscape: ${actual}`);
+// Ambient & Custom Soundscape Controller (Instant Stop + Custom Audio Uploads)
+function syncSoundscapeButtons() {
+  const playing = soundscape.mode !== "off";
+  $("soundStopTopBtn").style.display = playing ? "inline-flex" : "none";
+  $("soundStopBtn").style.display = playing ? "inline-flex" : "none";
+  $("wallSoundStopBtn").style.display = playing ? "inline-flex" : "none";
+  if ($("optSoundscape").value !== soundscape.mode) $("optSoundscape").value = soundscape.mode;
+  if ($("wallSoundSelect").value !== soundscape.mode) $("wallSoundSelect").value = soundscape.mode;
 }
-$("optSoundscape").addEventListener("change", (e) => setAmbientSoundscape(e.target.value));
-$("wallSoundSelect").addEventListener("change", (e) => setAmbientSoundscape(e.target.value));
+
+function setAmbientSoundscape(mode) {
+  const actual = (!mode || mode === "off") ? soundscape.stop() : soundscape.start(mode);
+  syncSoundscapeButtons();
+  if (actual === "off") {
+    if (mode === "off") ping("Sound stopped");
+  } else if (actual.startsWith("custom:")) {
+    const tr = soundscape.customTracks.get(actual.slice(7));
+    ping(`Playing: ${tr ? tr.name : "Custom Sound"}`);
+  } else {
+    ping(`Ambient Soundscape: ${actual}`);
+  }
+}
+
+function stopAllSounds() {
+  soundscape.stop();
+  syncSoundscapeButtons();
+  pauseActiveVideo();
+  $("livingWall").querySelectorAll("video").forEach((v) => { try { v.pause(); } catch {} });
+  ping("All sound stopped");
+}
+
+function renderCustomSoundUI() {
+  const tracks = soundscape.listCustomTracks();
+  const selects = [$("optSoundscape"), $("wallSoundSelect")];
+  for (const sel of selects) {
+    const prev = soundscape.mode;
+    const oldGroup = sel.querySelector('optgroup[data-custom="1"]');
+    if (oldGroup) oldGroup.remove();
+    if (tracks.length) {
+      const grp = document.createElement("optgroup");
+      grp.label = "Custom Sounds";
+      grp.dataset.custom = "1";
+      for (const tr of tracks) {
+        const opt = document.createElement("option");
+        opt.value = `custom:${tr.id}`;
+        opt.textContent = `♫ ${tr.name}`;
+        grp.appendChild(opt);
+      }
+      sel.appendChild(grp);
+    }
+    sel.value = [...sel.options].some((o) => o.value === prev) ? prev : "off";
+  }
+
+  const listEl = $("customSoundList");
+  listEl.innerHTML = "";
+  listEl.style.display = tracks.length ? "flex" : "none";
+  for (const tr of tracks) {
+    const row = document.createElement("div");
+    row.className = "custom-sound-row";
+
+    const nameSpan = document.createElement("span");
+    nameSpan.className = "cs-name";
+    nameSpan.textContent = `♫ ${tr.name}`;
+    nameSpan.title = tr.name;
+
+    const badge = document.createElement("span");
+    badge.className = "cs-badge";
+    badge.textContent = tr.source === "server" ? "Server" : "Device";
+
+    const playBtn = document.createElement("button");
+    playBtn.type = "button";
+    playBtn.className = "btn sm";
+    const isPlayingThis = soundscape.mode === `custom:${tr.id}`;
+    playBtn.textContent = isPlayingThis ? "⏹ Stop" : "▶ Play";
+    playBtn.addEventListener("click", () => {
+      if (soundscape.mode === `custom:${tr.id}`) setAmbientSoundscape("off");
+      else setAmbientSoundscape(`custom:${tr.id}`);
+      renderCustomSoundUI();
+    });
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "btn sm danger";
+    delBtn.textContent = "✕";
+    delBtn.title = "Remove custom sound";
+    delBtn.addEventListener("click", () => removeCustomSound(tr));
+
+    row.append(nameSpan, badge, playBtn, delBtn);
+    listEl.appendChild(row);
+  }
+  syncSoundscapeButtons();
+}
+
+async function hydrateLocalCustomSounds() {
+  const rows = await loadCustomSoundRecords();
+  for (const rec of rows) {
+    if (!rec || !rec.id || !rec.blob) continue;
+    const url = URL.createObjectURL(rec.blob);
+    soundscape.registerCustomTrack({ id: rec.id, name: rec.name || "Custom Sound", url, source: "local" });
+  }
+  renderCustomSoundUI();
+}
+
+async function hydrateServerCustomSounds() {
+  if (!state.serverOnline) return;
+  try {
+    const resp = await fetch("./api/sounds", { cache: "no-store" });
+    if (!resp.ok) return;
+    const data = await resp.json();
+    for (const s of (data.sounds || [])) {
+      soundscape.registerCustomTrack({ id: s.id, name: s.name, url: s.url, source: "server" });
+    }
+    renderCustomSoundUI();
+  } catch {}
+}
+
+async function handleAddCustomSounds(fileList) {
+  const files = [...(fileList || [])].filter((f) => f && f.size > 0);
+  if (!files.length) return;
+  let lastId = null;
+
+  for (const file of files) {
+    const displayName = file.name.replace(/\.[^.]+$/, "") || "Custom Sound";
+    if (state.serverOnline) {
+      try {
+        const resp = await fetch(`./api/sounds?name=${encodeURIComponent(file.name)}`, {
+          method: "POST",
+          headers: { "Content-Type": file.type || "application/octet-stream" },
+          body: file
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data.sound) {
+            soundscape.registerCustomTrack({
+              id: data.sound.id,
+              name: data.sound.name,
+              url: data.sound.url,
+              source: "server"
+            });
+            lastId = data.sound.id;
+            continue;
+          }
+        }
+      } catch {}
+    }
+    // Local device fallback (IndexedDB persistence)
+    const id = `loc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    await saveCustomSoundRecord({ id, name: displayName, type: file.type || "audio/mpeg", blob: file });
+    const url = URL.createObjectURL(file);
+    soundscape.registerCustomTrack({ id, name: displayName, url, source: "local" });
+    lastId = id;
+  }
+
+  renderCustomSoundUI();
+  if (lastId) {
+    setAmbientSoundscape(`custom:${lastId}`);
+    renderCustomSoundUI();
+  }
+}
+
+async function removeCustomSound(track) {
+  if (!track) return;
+  if (track.source === "server") {
+    const filename = track.id.startsWith("srv_") ? track.id.slice(4) : track.name;
+    try {
+      await fetch(`./api/sounds/${encodeURIComponent(filename)}`, { method: "DELETE" });
+    } catch {}
+  } else {
+    await deleteCustomSoundRecord(track.id);
+  }
+  soundscape.unregisterCustomTrack(track.id);
+  renderCustomSoundUI();
+  ping(`Removed sound: ${track.name}`);
+}
+
+$("optSoundscape").addEventListener("change", (e) => {
+  setAmbientSoundscape(e.target.value);
+  renderCustomSoundUI();
+});
+$("wallSoundSelect").addEventListener("change", (e) => {
+  setAmbientSoundscape(e.target.value);
+  renderCustomSoundUI();
+});
+$("soundStopTopBtn").addEventListener("click", () => { stopAllSounds(); renderCustomSoundUI(); });
+$("soundStopBtn").addEventListener("click", () => { setAmbientSoundscape("off"); renderCustomSoundUI(); });
+$("wallSoundStopBtn").addEventListener("click", () => { setAmbientSoundscape("off"); renderCustomSoundUI(); });
+$("addCustomSoundBtn").addEventListener("click", () => $("customSoundInput").click());
+$("wallAddSoundBtn").addEventListener("click", () => $("customSoundInput").click());
+$("customSoundInput").addEventListener("change", async (e) => {
+  const files = e.target.files;
+  if (files && files.length) await handleAddCustomSounds(files);
+  e.target.value = "";
+});
+$("optSoundVol").addEventListener("input", (e) => {
+  const pct = clamp(Number(e.target.value) || 0, 0, 100);
+  $("soundVolLabel").textContent = `${pct}%`;
+  soundscape.setVolume(pct / 100);
+});
 
 // ---------- Private Streaming Server (Tailscale / LAN) ----------
 async function detectPrivateServer() {
@@ -6339,6 +6645,7 @@ async function detectPrivateServer() {
           : "0 MB phone storage • Instant private streaming & video seeking")
       : `Folder "${state.serverFolderName}" not found yet — check your server media path`;
     $("serverBanner").classList.add("show");
+    hydrateServerCustomSounds();
   } catch {}
 }
 
@@ -6417,7 +6724,8 @@ async function loadFromPrivateServer(refresh = false) {
       size: it.size,
       mtime: it.mtime,
       source: "server",
-      serverUrl: `./api/media?path=${encodeURIComponent(it.relPath)}`
+      serverUrl: `./api/media?path=${encodeURIComponent(it.relPath)}`,
+      serverThumbUrl: it.type === "image" ? `./api/thumb?path=${encodeURIComponent(it.relPath)}&w=420` : null
     }));
     setScanProgress(`Indexed ${raw.length.toLocaleString()} items`, 100);
     if (!raw.length) {
@@ -6454,8 +6762,10 @@ window.__pvExtraCommands = () => [
     }
     openCollageStudio(pick);
   } },
-  { title: "Ambient Soundscape: Warm Rain", sub: "Toggle synthesized rain ambience", kbd: "", run: () => setAmbientSoundscape(soundscape.mode === "rain" ? "off" : "rain") },
-  { title: "Ambient Soundscape: Deep Space", sub: "Toggle synthesized ambient drone", kbd: "", run: () => setAmbientSoundscape(soundscape.mode === "space" ? "off" : "space") },
+  { title: "Stop All Sound Immediately", sub: "Silence ambient soundscape, custom tracks & videos", kbd: "Shift+M", run: () => { stopAllSounds(); renderCustomSoundUI(); } },
+  { title: "Add Custom Sound Track (MP3/WAV/OGG)", sub: "Upload personal ambient audio tracks", kbd: "", run: () => $("customSoundInput").click() },
+  { title: "Ambient Soundscape: Warm Rain", sub: "Toggle synthesized rain ambience", kbd: "", run: () => { setAmbientSoundscape(soundscape.mode === "rain" ? "off" : "rain"); renderCustomSoundUI(); } },
+  { title: "Ambient Soundscape: Deep Space", sub: "Toggle synthesized ambient drone", kbd: "", run: () => { setAmbientSoundscape(soundscape.mode === "space" ? "off" : "space"); renderCustomSoundUI(); } },
   { title: "Configure Privacy Vault PIN Lock", sub: "Protect Privacy Shield with SHA-256 PIN", kbd: "", run: () => $("setVaultPinBtn").click() },
   { title: "Launch Living Wall (Multi-Pane Mosaic)", sub: "4/6/9-pane or Hero+4 breathing wall of photos & videos", kbd: "Shift+W", run: openLivingWall },
   { title: "Start Flow Triage (Physics Swipe Deck)", sub: "Rapid swipe/keyboard curation with Undo & Sound FX", kbd: "G", run: openFlowTriage },
@@ -6525,7 +6835,8 @@ window.addEventListener("keydown", (e) => {
     return;
   }
 
-  // Global launchers for Living Wall (Shift+W), Collage (Shift+C) & Flow Triage (G)
+  // Global launchers for Living Wall (Shift+W), Collage (Shift+C), Stop Sound (Shift+M) & Flow Triage (G)
+  if (e.shiftKey && k === "m") { e.preventDefault(); stopAllSounds(); renderCustomSoundUI(); return; }
   if (e.shiftKey && k === "w" && state.items.length) { e.preventDefault(); openLivingWall(); return; }
   if (e.shiftKey && k === "c" && state.items.length) {
     e.preventDefault();
@@ -6672,6 +6983,9 @@ async function init() {
     $("reconnectName").textContent = `Last folder: ${lastHandle.name}`;
     $("reconnectBanner").classList.add("show");
   }
+
+  // Hydrate locally stored custom sounds (IndexedDB)
+  hydrateLocalCustomSounds();
 
   // Silently detect Private Streaming Server (Tailscale / LAN / localhost)
   detectPrivateServer();

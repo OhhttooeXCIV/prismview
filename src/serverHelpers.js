@@ -22,8 +22,26 @@ const MIME_MAP = {
   ".mov": "video/quicktime",
   ".webm": "video/webm",
   ".ogg": "video/ogg",
-  ".mkv": "video/x-matroska"
+  ".mkv": "video/x-matroska",
+  ".mp3": "audio/mpeg",
+  ".wav": "audio/wav",
+  ".m4a": "audio/mp4",
+  ".aac": "audio/aac",
+  ".flac": "audio/flac",
+  ".opus": "audio/opus"
 };
+
+const AUDIO_EXT_RE = /\.(mp3|wav|ogg|m4a|aac|flac|webm|opus)$/i;
+
+export function isAllowedAudioFilename(name) {
+  return AUDIO_EXT_RE.test(String(name || ""));
+}
+
+export function sanitizeSoundFilename(name) {
+  const base = path.basename(String(name || "")).replace(/[^a-zA-Z0-9._ -]/g, "_").trim();
+  if (!base || base.startsWith(".") || !AUDIO_EXT_RE.test(base)) return null;
+  return base.slice(0, 120);
+}
 
 export function mimeForPath(filePath) {
   const ext = path.extname(String(filePath || "")).toLowerCase();

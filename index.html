@@ -34,6 +34,9 @@
         <svg class="ic sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         <span>Ctrl+K</span>
       </button>
+      <button class="btn sm danger" id="soundStopTopBtn" type="button" style="display:none" title="Stop ambient / custom sound immediately (Shift+M)">
+        <span>🔇 Stop Sound</span>
+      </button>
       <button class="btn sm ok" id="serverSyncTopBtn" type="button" style="display:none" title="Sync favorites, ratings, tags &amp; albums to Private Server">
         <span>⚡ Sync</span>
       </button>
@@ -840,16 +843,31 @@
 
     <div class="setting-row">
       <div>
-        <label for="optSoundscape">Ambient Cinema Soundscape</label>
-        <small>Zero-asset Web Audio background ambience for Slideshow &amp; Living Wall</small>
+        <label for="optSoundscape">Ambient &amp; Custom Soundscape</label>
+        <small>Built-in Web Audio ambience or upload your own MP3/WAV/OGG tracks</small>
       </div>
-      <select class="select-pill" id="optSoundscape">
-        <option value="off">Off</option>
-        <option value="rain">Warm Rain</option>
-        <option value="space">Deep Space</option>
-        <option value="lofi">Lo-Fi Vinyl</option>
-      </select>
+      <div class="sound-controls-row">
+        <select class="select-pill" id="optSoundscape">
+          <option value="off">Off</option>
+          <option value="rain">Warm Rain</option>
+          <option value="space">Deep Space</option>
+          <option value="lofi">Lo-Fi Vinyl</option>
+        </select>
+        <button class="btn sm danger" id="soundStopBtn" type="button" style="display:none" title="Stop sound immediately">🔇 Stop</button>
+        <button class="btn sm ok" id="addCustomSoundBtn" type="button" title="Add custom MP3, WAV, OGG, M4A audio files">+ Add Sound</button>
+        <input type="file" id="customSoundInput" accept="audio/*" multiple hidden />
+      </div>
     </div>
+
+    <div class="setting-row">
+      <div>
+        <label for="optSoundVol">Soundscape Volume</label>
+        <small id="soundVolLabel">35%</small>
+      </div>
+      <input type="range" id="optSoundVol" min="0" max="100" value="35" aria-label="Soundscape volume" />
+    </div>
+
+    <div class="custom-sound-list" id="customSoundList" style="display:none"></div>
 
     <div class="setting-row">
       <div>
@@ -989,6 +1007,8 @@
       <option value="space">🌌 Space</option>
       <option value="lofi">📻 Lo-Fi</option>
     </select>
+    <button class="btn sm danger" id="wallSoundStopBtn" type="button" style="display:none" title="Stop sound immediately">🔇 Stop</button>
+    <button class="btn sm" id="wallAddSoundBtn" type="button" title="Upload custom audio track">+♫</button>
     <button class="btn sm ok" id="wallShuffleBtn" type="button">Shuffle All</button>
     <button class="btn sm" id="wallCinemaBtn" type="button" title="Dim toolbar">Cinema</button>
   </div>
