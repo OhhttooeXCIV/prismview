@@ -41,5 +41,7 @@ if errorlevel 1 (
   echo.
   echo  Server exited with an error. Press any key to close...
   pause >nul
+) else (
+  timeout /t 4 >nul
 )
 endlocal

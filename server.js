@@ -423,10 +423,10 @@ function cleanupAndExit() {
 process.on("SIGINT", cleanupAndExit);
 process.on("SIGTERM", cleanupAndExit);
 
-server.listen(PORT, HOST, () => {
+function printServerBanner(port) {
   console.log(`\n  PrismView Private Server running!`);
   console.log(`  Media folder : ${MEDIA_ROOT}`);
-  console.log(`  Local PC URL : http://localhost:${PORT}`);
+  console.log(`  Local PC URL : http://localhost:${port}`);
 
   const nets = os.networkInterfaces();
   const tailscaleIps = [];
@@ -438,9 +438,45 @@ server.listen(PORT, HOST, () => {
       else lanIps.push(iface.address);
     }
   }
-  for (const ip of tailscaleIps) console.log(`  Tailscale URL: http://${ip}:${PORT}  (private VPN — open on your phone!)`);
-  for (const ip of lanIps) console.log(`  Home Wi-Fi   : http://${ip}:${PORT}`);
+  for (const ip of tailscaleIps) console.log(`  Tailscale URL: http://${ip}:${port}  (private VPN — open on your phone!)`);
+  for (const ip of lanIps) console.log(`  Home Wi-Fi   : http://${ip}:${port}`);
   console.log("");
+}
+
+let activePort = PORT;
+let portRetries = 0;
+
+server.on("error", async (err) => {
+  if (err && err.code === "EADDRINUSE") {
+    // Check if PrismView itself is already running on this port
+    try {
+      const probe = await fetch(`http://127.0.0.1:${activePort}/api/health`);
+      if (probe.ok) {
+        const info = await probe.json();
+        if (info && info.ok) {
+          console.log(`\n  PrismView is ALREADY running on port ${activePort} (${info.folderName || "media"})!`);
+          printServerBanner(activePort);
+          console.log("  Your browser is opening now — you can safely close this duplicate window.\n");
+          process.exit(0);
+        }
+      }
+    } catch {}
+
+    // Another app owns this port — try next port up to 10 times
+    if (portRetries < 10) {
+      portRetries++;
+      activePort++;
+      console.log(`  Port ${activePort - 1} is busy with another app — trying port ${activePort}...`);
+      server.listen(activePort, HOST);
+      return;
+    }
+  }
+  console.error("  Server failed to start:", err.message || err);
+  process.exit(1);
+});
+
+server.listen(activePort, HOST, () => {
+  printServerBanner(activePort);
 
   // Pre-warm media index & thumbnail workers in background for real libraries
   if (fs.existsSync(MEDIA_ROOT)) {
