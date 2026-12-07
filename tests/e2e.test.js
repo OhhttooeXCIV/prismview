@@ -1,0 +1,323 @@
+// Full-Suite Mobile-Emulated Headless Chromium E2E Test (Zero npm dependencies — native Node 24 WebSocket + CDP)
+import { describe, it, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import fsp from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { spawn } from "node:child_process";
+
+const ROOT = path.resolve(import.meta.dirname, "..");
+
+function findBrowserBinary() {
+  const candidates = process.platform === "win32"
+    ? [
+        "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+        "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+        "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe"
+      ]
+    : [
+        "/usr/bin/google-chrome",
+        "/usr/bin/chromium",
+        "/usr/bin/chromium-browser",
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+      ];
+  return candidates.find((p) => fs.existsSync(p)) || null;
+}
+
+function connectCDP(wsUrl) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(wsUrl);
+    let seq = 0;
+    const pending = new Map();
+    const listeners = new Map();
+    ws.onopen = () => resolve({
+      send(method, params = {}) {
+        const id = ++seq;
+        ws.send(JSON.stringify({ id, method, params }));
+        return new Promise((res, rej) => pending.set(id, { res, rej }));
+      },
+      on(event, fn) {
+        if (!listeners.has(event)) listeners.set(event, []);
+        listeners.get(event).push(fn);
+      },
+      close() { ws.close(); }
+    });
+    ws.onerror = reject;
+    ws.onmessage = (ev) => {
+      const msg = JSON.parse(String(ev.data));
+      if (msg.id && pending.has(msg.id)) {
+        const p = pending.get(msg.id);
+        pending.delete(msg.id);
+        if (msg.error) p.rej(new Error(msg.error.message));
+        else p.res(msg.result);
+      } else if (msg.method && listeners.has(msg.method)) {
+        for (const fn of listeners.get(msg.method)) fn(msg.params);
+      }
+    };
+  });
+}
+
+const BROWSER_BIN = findBrowserBinary();
+
+describe("Full-Suite Mobile-Emulated E2E (390x844 Touch • 2,500-file library)", { skip: !BROWSER_BIN }, () => {
+  const tmpMedia = fs.mkdtempSync(path.join(os.tmpdir(), "pv-e2e-media-"));
+  const tmpProfile = fs.mkdtempSync(path.join(os.tmpdir(), "pv-e2e-chrome-"));
+  const serverPort = 35500 + Math.floor(Math.random() * 1000);
+  const cdpPort = 9400 + Math.floor(Math.random() * 400);
+  let serverProc = null;
+  let browserProc = null;
+  let cdp = null;
+
+  after(async () => {
+    try { cdp?.close(); } catch {}
+    if (browserProc && !browserProc.killed) browserProc.kill("SIGTERM");
+    if (serverProc && !serverProc.killed) serverProc.kill("SIGTERM");
+    await new Promise((r) => setTimeout(r, 300));
+    await fsp.rm(tmpMedia, { recursive: true, force: true }).catch(() => {});
+    await fsp.rm(tmpProfile, { recursive: true, force: true }).catch(() => {});
+  });
+
+  it("loads 2,500 files on mobile with zero errors, fast clicks, working blocking loader, sound stop & custom sounds", async () => {
+    // 1. Seed 2,500 synthetic files (tiny valid 1x1 PNG/GIF/MP4 stubs across subfolders)
+    const tinyPng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=", "base64");
+    const subA = path.join(tmpMedia, "Trip_2026");
+    const subB = path.join(tmpMedia, "Studio_Clips");
+    await fsp.mkdir(subA, { recursive: true });
+    await fsp.mkdir(subB, { recursive: true });
+
+    const writes = [];
+    for (let i = 0; i < 2450; i++) {
+      const dir = i % 2 === 0 ? subA : subB;
+      writes.push(fsp.writeFile(path.join(dir, `photo_20261205_${String(i).padStart(5, "0")}.png`), tinyPng));
+      if (writes.length >= 200) await Promise.all(writes.splice(0, writes.length));
+    }
+    for (let i = 0; i < 50; i++) {
+      writes.push(fsp.writeFile(path.join(subB, `clip_${String(i).padStart(3, "0")}.mp4`), Buffer.from("00000000")));
+    }
+    await Promise.all(writes);
+
+    // 2. Start live PrismView Private Server
+    serverProc = spawn(process.execPath, [path.join(ROOT, "server.js"), tmpMedia], {
+      env: { ...process.env, PRISMVIEW_PORT: String(serverPort), PRISMVIEW_HOST: "127.0.0.1", PRISMVIEW_NO_WARMUP: "1" },
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+    await new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error("server timeout")), 8000);
+      serverProc.stdout.on("data", (d) => {
+        if (d.toString().includes("PrismView Private Server running")) {
+          clearTimeout(t);
+          resolve();
+        }
+      });
+    });
+
+    // 3. Launch headless Chromium with mobile touch emulation
+    browserProc = spawn(BROWSER_BIN, [
+      "--headless=new",
+      "--disable-gpu",
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--autoplay-policy=no-user-gesture-required",
+      `--remote-debugging-port=${cdpPort}`,
+      `--user-data-dir=${tmpProfile}`,
+      "about:blank"
+    ], { stdio: "ignore" });
+
+    let wsUrl = null;
+    for (let i = 0; i < 40; i++) {
+      try {
+        const r = await fetch(`http://127.0.0.1:${cdpPort}/json/list`);
+        if (r.ok) {
+          const tabs = await r.json();
+          const page = tabs.find((t) => t.type === "page");
+          if (page) { wsUrl = page.webSocketDebuggerUrl; break; }
+        }
+      } catch {}
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    assert.ok(wsUrl, "Chromium CDP should be reachable");
+
+    cdp = await connectCDP(wsUrl);
+    await cdp.send("Page.enable");
+    await cdp.send("Runtime.enable");
+    await cdp.send("Network.enable");
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: 390,
+      height: 844,
+      deviceScaleFactor: 3,
+      mobile: true
+    });
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+
+    const exceptions = [];
+    const consoleErrors = [];
+    const httpErrors = [];
+    cdp.on("Runtime.exceptionThrown", (p) => exceptions.push(p.exceptionDetails?.exception?.description || p.exceptionDetails?.text));
+    cdp.on("Runtime.consoleAPICalled", (p) => {
+      if (p.type === "error") consoleErrors.push((p.args || []).map((a) => a.value ?? a.description ?? "").join(" "));
+    });
+    cdp.on("Network.responseReceived", (p) => {
+      if (p.response.status >= 400) httpErrors.push(`${p.response.status} ${p.response.url}`);
+    });
+
+    const evalJS = async (expr) => {
+      const r = await cdp.send("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true });
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+      return r.result?.value;
+    };
+
+    const assertNoOverflow = async (label) => {
+      const ov = await evalJS(`(() => ({
+        doc: document.documentElement.scrollWidth - window.innerWidth,
+        body: document.body.scrollWidth - window.innerWidth
+      }))()`);
+      assert.ok(ov.doc <= 2 && ov.body <= 2, `Horizontal overflow on ${label}: ${JSON.stringify(ov)}`);
+    };
+
+    // 4. Open app, accept 18+ gate, wait for Private Server banner
+    await cdp.send("Page.navigate", { url: `http://127.0.0.1:${serverPort}` });
+    await evalJS(`(async () => {
+      for (let i = 0; i < 40; i++) {
+        if (document.getElementById('serverBanner')?.classList.contains('show')) return true;
+        await new Promise(r => setTimeout(r, 150));
+      }
+      throw new Error('Private Server banner did not appear');
+    })()`);
+    await evalJS(`document.querySelector('#gateDialog button.primary')?.click()`);
+    await assertNoOverflow("home");
+
+    // 5. Click Stream Library — verify blocking loader appears & all 2,500 files load swiftly
+    const loadInfo = await evalJS(`(async () => {
+      const t0 = performance.now();
+      document.getElementById('serverLoadBtn').click();
+      const loaderSeen = document.getElementById('busyOverlay').classList.contains('show');
+      for (let i = 0; i < 120; i++) {
+        const active = document.getElementById('screenGallery').classList.contains('active');
+        const busy = document.getElementById('busyOverlay').classList.contains('show');
+        const tiles = document.querySelectorAll('#mediaGrid .tile').length;
+        if (active && !busy && tiles > 0) {
+          return { loaderSeen, tiles, stats: document.getElementById('galleryStats').textContent, ms: Math.round(performance.now() - t0) };
+        }
+        await new Promise(r => setTimeout(r, 50));
+      }
+      throw new Error('Gallery did not finish loading');
+    })()`);
+    assert.equal(loadInfo.loaderSeen, true, "Blocking loader must show immediately on Stream Library");
+    assert.match(loadInfo.stats, /2,500/);
+    assert.ok(loadInfo.ms < 4000, `Loading 2,500 items should be fast, got ${loadInfo.ms}ms`);
+    await assertNoOverflow("gallery");
+
+    // 6. Test filter, sort, search & clear speed (< 800ms each with blocking loader dismissing cleanly!)
+    const ops = await evalJS(`(async () => {
+      const waitIdle = async () => {
+        for (let i = 0; i < 80; i++) {
+          if (!document.getElementById('busyOverlay').classList.contains('show')) return true;
+          await new Promise(r => setTimeout(r, 20));
+        }
+        throw new Error('busyOverlay stuck open');
+      };
+      const out = {};
+
+      let t = performance.now();
+      document.querySelector('#filterChips .chip[data-filter="video"]').click();
+      await waitIdle();
+      out.filterVidMs = Math.round(performance.now() - t);
+      out.vidCount = document.getElementById('galleryStats').textContent;
+
+      t = performance.now();
+      document.querySelector('#filterChips .chip[data-filter="all"]').click();
+      await waitIdle();
+      out.filterAllMs = Math.round(performance.now() - t);
+
+      t = performance.now();
+      const s = document.getElementById('sortSelect');
+      s.value = 'name-desc';
+      s.dispatchEvent(new Event('change', { bubbles: true }));
+      await waitIdle();
+      out.sortDescMs = Math.round(performance.now() - t);
+
+      t = performance.now();
+      const inp = document.getElementById('searchInput');
+      inp.value = '00042';
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 240));
+      out.searchStats = document.getElementById('galleryStats').textContent;
+
+      t = performance.now();
+      document.getElementById('searchClear').click();
+      await waitIdle();
+      out.clearSearchMs = Math.round(performance.now() - t);
+      return out;
+    })()`);
+    assert.match(ops.vidCount, /50/);
+    assert.match(ops.searchStats, /1 item/);
+    assert.ok(ops.filterAllMs < 1000, `Filter All took ${ops.filterAllMs}ms`);
+    assert.ok(ops.sortDescMs < 1000, `Sort Desc took ${ops.sortDescMs}ms`);
+    assert.ok(ops.clearSearchMs < 1000, `Clear Search took ${ops.clearSearchMs}ms`);
+
+    // 7. Test Soundscape instant stop + Top Bar Stop Sound pill + Custom Sound upload/sync
+    const soundCheck = await evalJS(`(async () => {
+      document.getElementById('settingsBtnTop').click();
+      const sel = document.getElementById('optSoundscape');
+      sel.value = 'rain';
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      const topStopVisible = getComputedStyle(document.getElementById('soundStopTopBtn')).display !== 'none';
+      const settingsStopVisible = getComputedStyle(document.getElementById('soundStopBtn')).display !== 'none';
+
+      // Click top-bar Stop Sound pill
+      document.getElementById('soundStopTopBtn').click();
+      const topStopHidden = getComputedStyle(document.getElementById('soundStopTopBtn')).display === 'none';
+      const selReset = sel.value === 'off' && document.getElementById('wallSoundSelect').value === 'off';
+
+      // Upload a custom sound via server endpoint and verify API persists it
+      const up = await fetch('./api/sounds?name=ambient_test.mp3', {
+        method: 'POST',
+        headers: { 'Content-Type': 'audio/mpeg' },
+        body: new Uint8Array([73, 68, 51, 3, 0, 0, 0, 0, 0, 0])
+      });
+      const list = await (await fetch('./api/sounds')).json();
+      document.getElementById('settingsDialog').close();
+      return { topStopVisible, settingsStopVisible, topStopHidden, selReset, uploadOk: up.ok, serverSounds: list.sounds.length };
+    })()`);
+    assert.deepEqual(soundCheck, {
+      topStopVisible: true,
+      settingsStopVisible: true,
+      topStopHidden: true,
+      selReset: true,
+      uploadOk: true,
+      serverSounds: 1
+    });
+
+    // 8. Exercise Viewer, Groups, Analytics, Living Wall, Flow Triage & Command Palette on mobile
+    await evalJS(`document.querySelector('#mediaGrid .tile').click()`);
+    await new Promise((r) => setTimeout(r, 250));
+    await assertNoOverflow("viewer");
+    await evalJS(`document.getElementById('infoBtn').click(); document.getElementById('infoBtn').click();`);
+    await evalJS(`document.getElementById('adjustBtn').click(); document.getElementById('adjustBtn').click();`);
+
+    await evalJS(`document.getElementById('analyticsBtnTop').click()`);
+    await assertNoOverflow("analytics");
+    await evalJS(`document.getElementById('analyticsDialog').close()`);
+
+    await evalJS(`document.getElementById('wallBtnTop').click()`);
+    await new Promise((r) => setTimeout(r, 200));
+    await assertNoOverflow("living_wall");
+    await evalJS(`document.getElementById('wallExitBtn').click()`);
+
+    await evalJS(`document.getElementById('triageBtnTop').click()`);
+    await new Promise((r) => setTimeout(r, 200));
+    await assertNoOverflow("flow_triage");
+    await evalJS(`document.getElementById('triageExitBtn').click()`);
+
+    await evalJS(`document.getElementById('cmdBtnTop').click()`);
+    await assertNoOverflow("command_palette");
+    await evalJS(`document.getElementById('cmdDialog').close()`);
+
+    // Final Zero-Error Assertions
+    assert.deepEqual(exceptions, [], `Uncaught JS exceptions: ${exceptions.join("; ")}`);
+    assert.deepEqual(consoleErrors, [], `Console errors: ${consoleErrors.join("; ")}`);
+    assert.deepEqual(httpErrors, [], `HTTP 4xx/5xx errors: ${httpErrors.join("; ")}`);
+  });
+});

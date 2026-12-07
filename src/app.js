@@ -59,8 +59,15 @@ function saveFavs() {
 }
 const curationMap = new Map();
 const metaMap = new Map();
+const NAT_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+const EMPTY_CUR = Object.freeze({ path: "", rating: 0, tags: Object.freeze([]), albums: Object.freeze([]), note: "", hidden: false });
+
+function peekCur(relPath) {
+  return curationMap.get(relPath) || EMPTY_CUR;
+}
 function getCur(relPath) {
-  return curationMap.get(relPath) || { path: relPath, rating: 0, tags: [], albums: [], note: "", hidden: false };
+  const rec = curationMap.get(relPath);
+  return rec ? rec : { path: relPath, rating: 0, tags: [], albums: [], note: "", hidden: false };
 }
 async function putCur(rec) {
   const [res] = await persistCurationBatch(curationMap, [rec]);
@@ -221,13 +228,46 @@ const state = {
   viewerLoadToken: 0
 };
 
-// ---------- Toast ----------
+// ---------- Toast & Blocking Busy Loader ----------
 let toastTimer = null;
 function ping(msg) {
   toastEl.textContent = msg;
   toastEl.classList.add("show");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toastEl.classList.remove("show"), 1900);
+}
+
+let busyDepth = 0;
+function showBusyLoader(title = "Working…", sub = "Please wait a moment") {
+  busyDepth++;
+  $("busyTitle").textContent = title;
+  $("busySub").textContent = sub;
+  $("busyOverlay").classList.add("show");
+}
+function updateBusyLoader(title, sub) {
+  if (title != null) $("busyTitle").textContent = title;
+  if (sub != null) $("busySub").textContent = sub;
+}
+function hideBusyLoader(force = false) {
+  busyDepth = force ? 0 : Math.max(0, busyDepth - 1);
+  if (busyDepth === 0) $("busyOverlay").classList.remove("show");
+}
+function nextPaint() {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => { if (!done) { done = true; resolve(); } };
+    const fallback = setTimeout(finish, 60);
+    requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(fallback); finish(); }));
+  });
+}
+async function runWithLoader(title, sub, fn) {
+  showBusyLoader(title, sub);
+  try {
+    await nextPaint();
+    return await fn(updateBusyLoader);
+  } finally {
+    hideBusyLoader();
+  }
 }
 
 // ---------- LRU Blob URL Pool (keeps RAM tiny even with 20,000+ files!) ----------
@@ -543,7 +583,7 @@ function buildGroups() {
     const it = state.items[i];
     if (it.deleted) continue;
     allIndices.push(i);
-    const cur = getCur(it.relPath);
+    const cur = peekCur(it.relPath);
     for (const alb of cur.albums) {
       const ak = "album:" + alb.toLowerCase();
       if (!albumMap.has(ak)) albumMap.set(ak, { key: ak, label: alb, indices: [], isAlbum: true });
@@ -588,11 +628,11 @@ function buildGroups() {
     }
   }
 
-  const albumGroups = [...albumMap.values()].sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: "base" }));
+  const albumGroups = [...albumMap.values()].sort((a, b) => NAT_COLLATOR.compare(a.label, b.label));
   const smartGroups = smartPlaylists.map((sp) => ({
     key: `smart:${sp.id}`,
     label: `⚡ ${sp.name}`,
-    indices: runSmartPlaylist(state.items, sp, { getCur, favorites, metaMap }),
+    indices: runSmartPlaylist(state.items, sp, { getCur: peekCur, favorites, metaMap }),
     isSmart: true,
     smartId: sp.id
   }));
@@ -618,7 +658,7 @@ function updateFilterCounts() {
   for (let i = 0; i < pool.length; i++) {
     const it = state.items[pool[i]];
     if (!it || it.deleted) continue;
-    const cur = getCur(it.relPath);
+    const cur = peekCur(it.relPath);
     if (cur.hidden) { hidden++; continue; }
     visibleTotal++;
     if (it.type === "video") vid++;
@@ -650,7 +690,7 @@ function rebuildActiveList(preserveCurrentItem = false) {
     const idx = pool[i];
     const it = state.items[idx];
     if (!it || it.deleted) continue;
-    const cur = getCur(it.relPath);
+    const cur = peekCur(it.relPath);
     if (f === "hidden") {
       if (!cur.hidden) continue;
     } else {
@@ -671,27 +711,38 @@ function rebuildActiveList(preserveCurrentItem = false) {
     if (state.dateFilter && it.ym !== state.dateFilter) continue;
     if (q) {
       const hitName = it.lower.includes(q);
-      const hitTag = cur.tags.some((t) => t.toLowerCase().includes(q));
+      const hitTag = cur.tags.length > 0 && cur.tags.some((t) => t.toLowerCase().includes(q));
       const hitNote = cur.note && cur.note.toLowerCase().includes(q);
       if (!hitName && !hitTag && !hitNote) continue;
     }
     out.push(idx);
   }
 
+  // state.items is pre-sorted in natural name-asc order at load time — integer sort is ~1000x faster than localeCompare!
   if (state.sortMode === "name-asc") {
-    out.sort((a, b) => state.items[a].relPath.localeCompare(state.items[b].relPath, undefined, { numeric: true, sensitivity: "base" }));
+    // pool is already in ascending id order for all standard groups; ensure ascending safely in O(n) or fast int sort
+    let sorted = true;
+    for (let i = 1; i < out.length; i++) {
+      if (out[i] < out[i - 1]) { sorted = false; break; }
+    }
+    if (!sorted) out.sort((a, b) => a - b);
   } else if (state.sortMode === "name-desc") {
-    out.sort((a, b) => state.items[b].relPath.localeCompare(state.items[a].relPath, undefined, { numeric: true, sensitivity: "base" }));
+    let sorted = true;
+    for (let i = 1; i < out.length; i++) {
+      if (out[i] < out[i - 1]) { sorted = false; break; }
+    }
+    if (sorted) out.reverse();
+    else out.sort((a, b) => b - a);
   } else if (state.sortMode === "rating-desc") {
     out.sort((a, b) => {
-      const d = getCur(state.items[b].relPath).rating - getCur(state.items[a].relPath).rating;
-      return d !== 0 ? d : state.items[a].relPath.localeCompare(state.items[b].relPath, undefined, { numeric: true, sensitivity: "base" });
+      const d = peekCur(state.items[b].relPath).rating - peekCur(state.items[a].relPath).rating;
+      return d !== 0 ? d : a - b;
     });
   } else if (state.sortMode === "type") {
     const rank = { video: 0, gif: 1, image: 2 };
     out.sort((a, b) => {
       const d = rank[state.items[a].type] - rank[state.items[b].type];
-      return d !== 0 ? d : state.items[a].relPath.localeCompare(state.items[b].relPath, undefined, { numeric: true, sensitivity: "base" });
+      return d !== 0 ? d : a - b;
     });
   } else if (state.sortMode === "shuffle") {
     for (let i = out.length - 1; i > 0; i--) {
@@ -1057,7 +1108,7 @@ function renderGroupsDialog() {
   if (sortBy === "count") {
     others.sort((a, b) => b.indices.length - a.indices.length);
   } else {
-    others.sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: "base" }));
+    others.sort((a, b) => NAT_COLLATOR.compare(a.label, b.label));
   }
 
   const shown = [...(q ? [] : virtuals), ...others.slice(0, 250)];
@@ -1092,8 +1143,10 @@ function renderGroupsDialog() {
     btn.addEventListener("click", () => {
       state.activeGroupKey = g.key;
       groupsDialog.close();
-      rebuildActiveList(false);
-      ping(`Opened: ${g.label}`);
+      runWithLoader(`Opening ${g.label}…`, `${g.indices.length.toLocaleString()} items`, () => {
+        rebuildActiveList(false);
+        ping(`Opened: ${g.label}`);
+      });
     });
     frag.appendChild(btn);
   }
@@ -2209,15 +2262,18 @@ function finalizeLoadedItems(rawList, folderName, rootDirHandle = null) {
   if (state.compare.open) closeCompare();
 
   state.folderName = folderName || "Media";
-  state.items = [];
+  // Pre-sort once with cached Intl.Collator so every future filter/sort click is O(n) integer speed (~2ms)!
+  const normalized = rawList.map((r) => ({ r, rel: normPath(r.relPath) }));
+  normalized.sort((a, b) => NAT_COLLATOR.compare(a.rel, b.rel));
+
+  state.items = new Array(normalized.length);
   let hasSub = false;
 
-  for (let i = 0; i < rawList.length; i++) {
-    const r = rawList[i];
-    const rel = normPath(r.relPath);
-    if (rel.includes("/")) hasSub = true;
+  for (let i = 0; i < normalized.length; i++) {
+    const { r, rel } = normalized[i];
+    if (!hasSub && rel.includes("/")) hasSub = true;
     const extMatch = r.name.match(/\.([^.]+)$/);
-    state.items.push({
+    state.items[i] = {
       id: i,
       name: r.name,
       relPath: rel,
@@ -2242,7 +2298,7 @@ function finalizeLoadedItems(rawList, folderName, rootDirHandle = null) {
       w: r.w || 0,
       h: r.h || 0,
       deleted: false
-    });
+    };
   }
 
   state.serverActive = state.items.length > 0 && state.items[0].source === "server";
@@ -2509,7 +2565,14 @@ tabViewer.addEventListener("click", () => {
   renderViewer();
 });
 
-// Gallery controls
+// Gallery controls (with blocking loader feedback for large libraries)
+function rebuildWithOptionalLoader(title, preserve = false) {
+  if (state.items.length >= 2000) {
+    return runWithLoader(title, `Updating ${state.items.length.toLocaleString()} items…`, () => rebuildActiveList(preserve));
+  }
+  rebuildActiveList(preserve);
+}
+
 let searchDebounce = null;
 searchInput.addEventListener("input", () => {
   searchClear.classList.toggle("show", searchInput.value.length > 0);
@@ -2517,19 +2580,19 @@ searchInput.addEventListener("input", () => {
   searchDebounce = setTimeout(() => {
     state.searchQuery = searchInput.value;
     rebuildActiveList(false);
-  }, 140);
+  }, 160);
 });
 searchClear.addEventListener("click", () => {
   searchInput.value = "";
   searchClear.classList.remove("show");
   state.searchQuery = "";
-  rebuildActiveList(false);
+  rebuildWithOptionalLoader("Clearing search…", false);
   searchInput.focus();
 });
 
 sortSelect.addEventListener("change", () => {
   state.sortMode = sortSelect.value;
-  rebuildActiveList(true);
+  rebuildWithOptionalLoader("Sorting gallery…", true);
 });
 
 $("filterChips").addEventListener("click", (e) => {
@@ -2537,7 +2600,7 @@ $("filterChips").addEventListener("click", (e) => {
   if (!chip) return;
   state.activeFilter = chip.dataset.filter;
   document.querySelectorAll("#filterChips .chip").forEach((c) => c.classList.toggle("active", c === chip));
-  rebuildActiveList(false);
+  rebuildWithOptionalLoader("Filtering gallery…", false);
 });
 
 $("resetFiltersBtn").addEventListener("click", () => {
@@ -2555,7 +2618,7 @@ $("resetFiltersBtn").addEventListener("click", () => {
   $("dateFilter").value = "";
   searchClear.classList.remove("show");
   document.querySelectorAll("#filterChips .chip").forEach((c) => c.classList.toggle("active", c.dataset.filter === "all"));
-  rebuildActiveList(false);
+  rebuildWithOptionalLoader("Resetting filters…", false);
 });
 
 $("layoutToggleBtn").addEventListener("click", () => {
@@ -3091,11 +3154,11 @@ $("toggleHideItemBtn").addEventListener("click", async () => {
 
 $("ratingFilter").addEventListener("change", (e) => {
   state.ratingFilter = Number(e.target.value);
-  rebuildActiveList(false);
+  rebuildWithOptionalLoader("Filtering by rating…", false);
 });
 $("tagFilter").addEventListener("change", (e) => {
   state.tagFilter = e.target.value;
-  rebuildActiveList(false);
+  rebuildWithOptionalLoader("Filtering by tag…", false);
 });
 
 // JSON Backup & Restore
@@ -4813,7 +4876,7 @@ function refreshDateFilter() {
 
 $("dateFilter").addEventListener("change", (e) => {
   state.dateFilter = e.target.value;
-  rebuildActiveList(false);
+  rebuildWithOptionalLoader("Filtering by date…", false);
 });
 
 // ---------- Feature 10b: Automatic Session Resume (IndexedDB sessions) ----------
@@ -6712,32 +6775,41 @@ async function pushServerCuration() {
 }
 
 async function loadFromPrivateServer(refresh = false) {
-  try {
-    setScanProgress(refresh ? "Rescanning Private Server folder…" : "Indexing Private Server library…", 25);
-    const resp = await fetch(refresh ? "./api/index?refresh=1" : "./api/index", { cache: "no-store" });
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    const data = await resp.json();
-    const raw = (data.items || []).map((it) => ({
-      name: it.name,
-      relPath: it.relPath,
-      type: it.type,
-      size: it.size,
-      mtime: it.mtime,
-      source: "server",
-      serverUrl: `./api/media?path=${encodeURIComponent(it.relPath)}`,
-      serverThumbUrl: it.type === "image" ? `./api/thumb?path=${encodeURIComponent(it.relPath)}&w=420` : null
-    }));
-    setScanProgress(`Indexed ${raw.length.toLocaleString()} items`, 100);
-    if (!raw.length) {
-      ping(`No supported media found in ${data.folderName || "server folder"}`);
-      return;
+  await runWithLoader(
+    refresh ? "Rescanning Private Server…" : "Loading Private Library…",
+    "Fetching file index & preparing gallery",
+    async (setMsg) => {
+      try {
+        setScanProgress(25, refresh ? "Rescanning Private Server folder…" : "Indexing Private Server library…");
+        const resp = await fetch(refresh ? "./api/index?refresh=1" : "./api/index", { cache: "no-store" });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        const items = data.items || [];
+        setMsg(`Organizing ${items.length.toLocaleString()} files…`, "Sorting & grouping collections");
+        await nextPaint();
+        const raw = items.map((it) => ({
+          name: it.name,
+          relPath: it.relPath,
+          type: it.type,
+          size: it.size,
+          mtime: it.mtime,
+          source: "server",
+          serverUrl: `./api/media?path=${encodeURIComponent(it.relPath)}`,
+          serverThumbUrl: it.type === "image" ? `./api/thumb?path=${encodeURIComponent(it.relPath)}&w=420` : null
+        }));
+        setScanProgress(100, `Indexed ${raw.length.toLocaleString()} items`);
+        if (!raw.length) {
+          ping(`No supported media found in ${data.folderName || "server folder"}`);
+          return;
+        }
+        finalizeLoadedItems(raw, `${data.folderName || "media"} (Private)`, null);
+        await pullServerCuration();
+      } catch (err) {
+        scanProgress.classList.remove("show");
+        ping(`Could not load from Private Server: ${err.message || err}`);
+      }
     }
-    finalizeLoadedItems(raw, `${data.folderName || "media"} (Private)`, null);
-    await pullServerCuration();
-  } catch (err) {
-    scanProgress.classList.remove("show");
-    ping(`Could not load from Private Server: ${err.message || err}`);
-  }
+  );
 }
 
 $("serverLoadBtn").addEventListener("click", () => loadFromPrivateServer(false));

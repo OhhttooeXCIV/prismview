@@ -45,8 +45,8 @@ export function extractSeriesStem(filename) {
   if (/^[\d_\-.\s]+$/.test(base)) return null;
 
   const stem = base
-    .replace(/[\s._–—-]+(\d{1,6}|copy|final|edit|hd|hq|raw|img|pic|photo|vid)+$/gi, "")
     .replace(/\s*\(\d+\)\s*$/g, "")
+    .replace(/(?:[\s._–—-]+(?:\d{1,6}|copy|final|edit|hd|hq|raw|img|pic|photo|vid))+$/i, "")
     .replace(/[_–—]+/g, " ")
     .replace(/\s*-\s*/g, " ")
     .replace(/\s+/g, " ")

@@ -31,6 +31,10 @@ const CURATION_FILE = "prismview-curation.json";
 
 const ALLOWED_STATIC_PREFIXES = ["index.html", "styles/", "src/"];
 const IGNORED_DIRS = new Set([TRASH_DIR_NAME, SOUNDS_DIR_NAME, THUMBS_DIR_NAME]);
+const FAVICON_SVG = Buffer.from(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#10131d"/><polygon points="16,4 4,10 16,16 28,10" fill="#7c5cff"/><polyline points="4,22 16,28 28,22" fill="none" stroke="#38bdf8" stroke-width="2.5"/><polyline points="4,16 16,22 28,16" fill="none" stroke="#a78bfa" stroke-width="2.5"/></svg>',
+  "utf8"
+);
 
 let cachedIndex = null;
 let cachedIndexJson = null;
@@ -213,6 +217,17 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
     const pathname = decodeURIComponent(url.pathname);
+
+    // Inline SVG favicon (prevents 404 console error in browsers)
+    if (pathname === "/favicon.ico" && req.method === "GET") {
+      res.writeHead(200, {
+        "Content-Type": "image/svg+xml",
+        "Content-Length": FAVICON_SVG.length,
+        "Cache-Control": "public, max-age=86400"
+      });
+      res.end(FAVICON_SVG);
+      return;
+    }
 
     // Health check
     if (pathname === "/api/health" && req.method === "GET") {

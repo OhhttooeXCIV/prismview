@@ -50,6 +50,11 @@ describe("utils", () => {
     assert.equal(extractSeriesStem("0279CDFC-838E-4047-A840-81490065390D.webp"), null);
     assert.equal(extractSeriesStem("ZRsxZ5pj.jpg"), null);
     assert.equal(extractSeriesStem("0497.jpg"), null);
+
+    // ReDoS linear-time regression guard on long numeric filenames
+    const t0 = performance.now();
+    extractSeriesStem("vacation_1234567890123456789012345678901234567890_x.jpg");
+    assert.ok(performance.now() - t0 < 25, "extractSeriesStem must stay linear-time without backtracking");
   });
 
   it("extracts Year-Month from mtime or dated filenames", () => {
