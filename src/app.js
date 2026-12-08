@@ -964,7 +964,7 @@ function createTileElement(item, listIndex) {
 
 function resetAndRenderGallery() {
   tileObserver.disconnect();
-  mediaGrid.innerHTML = "";
+  mediaGrid.replaceChildren();
   state.renderedCount = 0;
   state.masonryCols = [];
   state.masonryHeights = [];
@@ -1033,10 +1033,9 @@ function appendGalleryBatch() {
   }
 
   state.renderedCount = end;
-  galleryStats.innerHTML = "";
   const strong = document.createElement("strong");
   strong.textContent = total.toLocaleString();
-  galleryStats.append(strong, ` item${total === 1 ? "" : "s"} • Showing ${state.renderedCount.toLocaleString()}`);
+  galleryStats.replaceChildren(strong, ` item${total === 1 ? "" : "s"} • Showing ${state.renderedCount.toLocaleString()}`);
 
   gallerySentinel.textContent = state.renderedCount < total
     ? `Loading more… (${state.renderedCount.toLocaleString()} / ${total.toLocaleString()})`
@@ -1092,7 +1091,7 @@ function syncViewerFavBtn() {
 // ---------- Groups Dialog Rendering ----------
 function renderGroupsDialog() {
   const list = $("groupList");
-  list.innerHTML = "";
+  list.replaceChildren();
   const q = $("groupSearchInput").value.trim().toLowerCase();
   const sortBy = $("groupSortSelect").value;
 
@@ -1800,7 +1799,7 @@ async function renderViewer() {
   pauseActiveVideo();
 
   if (!it) {
-    mediaWrap.innerHTML = "";
+    mediaWrap.replaceChildren();
     vTitle.textContent = "No media loaded";
     vSub.textContent = "";
     videoTools.classList.remove("show");
@@ -1828,7 +1827,7 @@ async function renderViewer() {
     return;
   }
 
-  mediaWrap.innerHTML = "";
+  mediaWrap.replaceChildren();
 
   if (it.type === "video") {
     if (state.loupe.active) setLoupeActive(false);
@@ -1956,7 +1955,7 @@ let filmstripWindowEnd = -1;
 
 function renderFilmstrip() {
   const total = state.activeList.length;
-  if (!total) { filmstrip.innerHTML = ""; return; }
+  if (!total) { filmstrip.replaceChildren(); return; }
 
   const half = 22;
   const start = Math.max(0, state.idx - half);
@@ -1980,7 +1979,7 @@ function renderFilmstrip() {
 
   filmstripWindowStart = start;
   filmstripWindowEnd = end;
-  filmstrip.innerHTML = "";
+  filmstrip.replaceChildren();
   const frag = document.createDocumentFragment();
 
   for (let i = start; i <= end; i++) {
@@ -2172,7 +2171,7 @@ async function updateInfoPanel() {
     if (exp) rows.push(["Exposure", exp]);
   }
 
-  infoList.innerHTML = "";
+  infoList.replaceChildren();
   for (const [k, v] of rows) {
     const dt = document.createElement("dt");
     dt.textContent = k;
@@ -2852,10 +2851,19 @@ $("downloadItemBtn").addEventListener("click", async () => {
   a.remove();
 });
 
-// Settings & Shortcuts dialogs
-$("settingsBtnTop").addEventListener("click", () => settingsDialog.showModal());
-$("settingsBtnViewer").addEventListener("click", () => settingsDialog.showModal());
-$("shortcutsCta").addEventListener("click", () => shortcutsDialog.showModal());
+// Settings & Shortcuts dialogs use declarative commandfor/command in HTML;
+// zero-dependency fallback for browsers lacking native Invoker Commands API.
+if (!("commandForElement" in HTMLButtonElement.prototype)) {
+  document.addEventListener("click", (e) => {
+    const btn = e.target?.closest?.("button[commandfor][command]");
+    if (!btn) return;
+    const target = document.getElementById(btn.getAttribute("commandfor"));
+    if (!(target instanceof HTMLDialogElement)) return;
+    const cmd = btn.getAttribute("command");
+    if (cmd === "show-modal" && !target.open) target.showModal();
+    else if (cmd === "close" && target.open) target.close();
+  });
+}
 $("openShortcutsFromSettings").addEventListener("click", () => {
   settingsDialog.close();
   shortcutsDialog.showModal();
@@ -2920,7 +2928,11 @@ privacyCurtain.addEventListener("click", (e) => {
 });
 $("vaultUnlockBtn").addEventListener("click", (e) => { e.stopPropagation(); attemptVaultUnlock(); });
 $("vaultPinInput").addEventListener("keydown", (e) => {
-  if (e.key === "Enter") { e.preventDefault(); attemptVaultUnlock(); }
+  if (e.key === "Enter") {
+    e.preventDefault();
+    if (e.isComposing || e.keyCode === 229) return;
+    attemptVaultUnlock();
+  }
 });
 privacyCurtain.addEventListener("keydown", (e) => {
   if (vaultRecord) return;
@@ -2997,7 +3009,7 @@ function refreshTagAndAlbumSelectors() {
   else { state.tagFilter = ""; tagSelect.value = ""; }
 
   const dlTags = $("allTagsDatalist");
-  dlTags.innerHTML = "";
+  dlTags.replaceChildren();
   for (const [tag] of sortedTags) {
     const o = document.createElement("option");
     o.value = tag;
@@ -3005,7 +3017,7 @@ function refreshTagAndAlbumSelectors() {
   }
 
   const dlAlbums = $("allAlbumsDatalist");
-  dlAlbums.innerHTML = "";
+  dlAlbums.replaceChildren();
   for (const [alb] of [...albumCounts.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
     const o = document.createElement("option");
     o.value = alb;
@@ -3021,7 +3033,7 @@ function syncCurationPanel(it) {
   });
 
   const tagBox = $("viewerTagPills");
-  tagBox.innerHTML = "";
+  tagBox.replaceChildren();
   for (const tag of cur.tags) {
     const pill = document.createElement("span");
     pill.className = "tag-pill";
@@ -3042,7 +3054,7 @@ function syncCurationPanel(it) {
   }
 
   const albBox = $("viewerAlbumPills");
-  albBox.innerHTML = "";
+  albBox.replaceChildren();
   for (const alb of cur.albums) {
     const pill = document.createElement("span");
     pill.className = "tag-pill";
@@ -3106,7 +3118,11 @@ async function addTagToCurrent() {
 }
 $("viewerTagAddBtn").addEventListener("click", addTagToCurrent);
 $("viewerTagInput").addEventListener("keydown", (e) => {
-  if (e.key === "Enter") { e.preventDefault(); addTagToCurrent(); }
+  if (e.key === "Enter") {
+    e.preventDefault();
+    if (e.isComposing || e.keyCode === 229) return;
+    addTagToCurrent();
+  }
 });
 
 async function addAlbumToCurrent() {
@@ -3123,7 +3139,11 @@ async function addAlbumToCurrent() {
 }
 $("viewerAlbumAddBtn").addEventListener("click", addAlbumToCurrent);
 $("viewerAlbumInput").addEventListener("keydown", (e) => {
-  if (e.key === "Enter") { e.preventDefault(); addAlbumToCurrent(); }
+  if (e.key === "Enter") {
+    e.preventDefault();
+    if (e.isComposing || e.keyCode === 229) return;
+    addAlbumToCurrent();
+  }
 });
 
 let noteSaveTimer = null;
@@ -3234,7 +3254,7 @@ function requestDeleteItems(items) {
 
   $("deleteDialogTitle").textContent = valid.length === 1 ? "Remove 1 File" : `Remove ${valid.length.toLocaleString()} Files`;
   const preview = $("deletePreviewList");
-  preview.innerHTML = "";
+  preview.replaceChildren();
   const maxShow = 25;
   for (const it of valid.slice(0, maxShow)) {
     const row = document.createElement("div");
@@ -3887,7 +3907,7 @@ function renderCommandPalette() {
   const q = cmdInput.value.trim();
   const ql = q.toLowerCase();
   cmdResults = [];
-  cmdList.innerHTML = "";
+  cmdList.replaceChildren();
 
   const addSection = (label, rows) => {
     if (!rows.length) return;
@@ -4084,7 +4104,7 @@ function renderPaletteForItem(it) {
   }
   section.style.display = "flex";
   const mm = metaMap.get(it.relPath);
-  row.innerHTML = "";
+  row.replaceChildren();
   if (!mm || !mm.palette || !mm.palette.length) {
     badge.textContent = "";
     return;
@@ -4139,7 +4159,7 @@ function renderDuplicateClusters() {
     .filter((c) => c.length >= 2);
   state.dupScan.clusters = clusters;
 
-  dupResults.innerHTML = "";
+  dupResults.replaceChildren();
   const nonKeepers = clusters.flatMap((c) => c.slice(1));
   $("dupDeleteAllBtn").style.display = nonKeepers.length ? "inline-flex" : "none";
   $("dupExportReportBtn").style.display = clusters.length ? "inline-flex" : "none";
@@ -4326,7 +4346,7 @@ $("dupStartBtn").addEventListener("click", async () => {
   $("dupStartBtn").disabled = true;
   $("dupStopBtn").style.display = "inline-flex";
   $("dupProgress").classList.add("show");
-  dupResults.innerHTML = "";
+  dupResults.replaceChildren();
 
   const hashed = [];
   const batchToSave = [];
@@ -4982,7 +5002,7 @@ function openAnalyticsDialog() {
 
   $("analyticsDialogSub").textContent = `${state.folderName} • ${total.toLocaleString()} total media files`;
   const body = $("analyticsBody");
-  body.innerHTML = "";
+  body.replaceChildren();
 
   // KPI Row
   const kpis = [
@@ -5160,7 +5180,7 @@ function renderSerendipityStrip() {
   const strip = $("serendipityStrip");
   if (!state.items.length) { strip.classList.add("hidden"); return; }
   strip.classList.remove("hidden");
-  strip.innerHTML = "";
+  strip.replaceChildren();
 
   const alive = state.items.filter((x) => !x.deleted && !getCur(x.relPath).hidden);
   const favs = alive.filter((x) => favorites.has(x.relPath) || getCur(x.relPath).rating >= 4);
@@ -5311,7 +5331,7 @@ async function populateWallPane(pane, itemId) {
 
   const nextLayer = pane.activeLayer === "a" ? pane.layerB : pane.layerA;
   const prevLayer = pane.activeLayer === "a" ? pane.layerA : pane.layerB;
-  nextLayer.innerHTML = "";
+  nextLayer.replaceChildren();
 
   if (it.type === "video") {
     const v = document.createElement("video");
@@ -5343,7 +5363,7 @@ async function populateWallPane(pane, itemId) {
 
 function buildWallGrid() {
   const grid = $("wallGrid");
-  grid.innerHTML = "";
+  grid.replaceChildren();
   grid.className = `wall-grid layout-${wallState.layout}`;
   const count = wallState.layout === "4" ? 4 : wallState.layout === "9" ? 9 : wallState.layout === "hero" ? 5 : 6;
   wallState.panes = [];
@@ -5533,7 +5553,7 @@ function updateTriageStatsUI() {
 }
 
 async function fillTriageCardMedia(container, itemId, autoplay = false) {
-  container.innerHTML = "";
+  container.replaceChildren();
   const it = state.items[itemId];
   if (!it) return;
   const url = await getItemUrl(it);
@@ -5561,8 +5581,8 @@ async function renderTriageStack() {
     $("triageFrontMedia").innerHTML = '<div style="text-align:center;padding:24px;color:var(--muted);"><h3>🎉 Queue Complete!</h3><p>All items in this Flow Triage session have been reviewed.</p></div>';
     $("triageName").textContent = "All done";
     $("triageSub").textContent = "Switch order or click Done";
-    $("triageBack1").innerHTML = "";
-    $("triageBack2").innerHTML = "";
+    $("triageBack1").replaceChildren();
+    $("triageBack2").replaceChildren();
     return;
   }
 
@@ -5575,8 +5595,8 @@ async function renderTriageStack() {
   $("triageSub").textContent = `${triage.pos + 1} / ${triage.queue.length.toLocaleString()} • ${it0.type.toUpperCase()}${cur.rating ? " • ★" + cur.rating : ""}${favorites.has(it0.relPath) ? " • ♥" : ""}`;
 
   fillTriageCardMedia($("triageFrontMedia"), id0, true);
-  if (id1 != null) fillTriageCardMedia($("triageBack1"), id1, false); else $("triageBack1").innerHTML = "";
-  if (id2 != null) fillTriageCardMedia($("triageBack2"), id2, false); else $("triageBack2").innerHTML = "";
+  if (id1 != null) fillTriageCardMedia($("triageBack1"), id1, false); else $("triageBack1").replaceChildren();
+  if (id2 != null) fillTriageCardMedia($("triageBack2"), id2, false); else $("triageBack2").replaceChildren();
   // Pre-warm next 2 upcoming cards for zero-latency rapid flicking
   for (let ahead = 3; ahead <= 4; ahead++) {
     const nid = triage.queue[triage.pos + ahead];
@@ -5784,7 +5804,7 @@ async function refreshVisualTwins() {
     return;
   }
   $("twinsTitle").textContent = `✨ Visual Twins for "${it.name}"`;
-  strip.innerHTML = "";
+  strip.replaceChildren();
 
   if (!metaMap.has(it.relPath)) {
     const img = mediaWrap.querySelector("img");
@@ -6037,7 +6057,7 @@ async function loadDriveSubfolders() {
     const data = await resp.json();
     const folders = data.files || [];
 
-    list.innerHTML = "";
+    list.replaceChildren();
     if (!folders.length) {
       list.innerHTML = '<div style="padding:14px;text-align:center;font-size:12px;color:var(--muted);">No subfolders here — click "Open This Folder" above to load its media.</div>';
       return;
@@ -6065,7 +6085,7 @@ async function loadDriveSubfolders() {
     }
     list.appendChild(frag);
   } catch (err) {
-    list.innerHTML = ""; const errDiv = document.createElement("div"); errDiv.style.cssText = "padding:14px;text-align:center;font-size:12px;color:var(--danger);"; errDiv.textContent = err?.message || "Failed to list Drive folders"; list.appendChild(errDiv);
+    const errDiv = document.createElement("div"); errDiv.style.cssText = "padding:14px;text-align:center;font-size:12px;color:var(--danger);"; errDiv.textContent = err?.message || "Failed to list Drive folders"; list.replaceChildren(errDiv);
   }
 }
 
@@ -6547,7 +6567,7 @@ function renderCustomSoundUI() {
   }
 
   const listEl = $("customSoundList");
-  listEl.innerHTML = "";
+  listEl.replaceChildren();
   listEl.style.display = tracks.length ? "flex" : "none";
   for (const tr of tracks) {
     const row = document.createElement("div");
