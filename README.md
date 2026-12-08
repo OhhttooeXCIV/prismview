@@ -41,16 +41,23 @@ prismview/
 │   ├── smartPlaylists.js       # Rule-based dynamic playlists
 │   ├── collage.js              # High-res 2x2 / 3x2 / 3x3 / Hero+3 collage engine
 │   ├── exif.js                 # Pure binary JPEG EXIF parser
-│   ├── ambientAudio.js         # Web Audio ambient soundscape synthesizer
+│   ├── ambientAudio.js         # Web Audio ambient soundscape synthesizer + custom tracks
 │   ├── vault.js                # Salted SHA-256 Privacy Shield PIN lock
+│   ├── thumbWorker.js          # Persistent .NET thumbnail generator pool (20x smaller grid thumbs)
+│   ├── nativeDialogs.js        # Promoted Sankofa native <dialog> prompt/confirm & invoker fallbacks
+│   ├── overlayInert.js         # Promoted Sankofa blocking busy loader & inert shell guard
 │   └── app.js                  # Main UI orchestrator (ES Module)
+├── docs/
+│   └── UPSTREAM_PROVENANCE.md  # Traceable upstream/downstream trail with Sankofa Template Library
 ├── tests/
-│   ├── utils.test.js           # Unit tests for utilities, series & Drive parsers
+│   ├── utils.test.js           # Unit tests for utilities, series, ReDoS guard & Drive parsers
 │   ├── zoomMath.test.js        # Unit tests for zoom invariant, Loupe & aspect-locked crop
 │   ├── zipWriter.test.js       # Unit tests for CRC-32 & PKZIP binary structure
 │   ├── vision.test.js          # Unit tests for dHash, clustering (incl. 3k+ 4-band) & moods
 │   ├── devFeatures.test.js     # Unit tests for Smart Playlists, Collage, EXIF, Audio & Vault
+│   ├── nativeDialogs.test.js   # Unit tests for reusable native <dialog> confirm/prompt controller
 │   ├── server.test.js          # Unit & live HTTP tests for Private Server & traversal defense
+│   ├── e2e.test.js             # Mobile-emulated (390x844 touch) headless Chromium CDP E2E suite
 │   └── integrity.test.js       # DOM ID integrity, CSP security audit & module syntax check
 ├── .github/workflows/ci.yml    # GitHub Actions CI running `npm test` on every push & PR
 └── package.json                # Node 20+ native test runner scripts (`npm test`, `npm start`)
@@ -73,5 +80,21 @@ prismview/
   # Or stream directly from Google Drive for Desktop ("Stream files" mode — 1 TB cloud, 0 MB phone storage)
   node server.js "G:\My Drive\media"
   ```
+
+## Upstream Provenance & Modern Web Guidance
+
+PrismView's reusable native web-platform primitives are promoted upstream first into [`Sankofa-Digital-Studio/sankofa-visual-template-library`](https://github.com/Sankofa-Digital-Studio/sankofa-visual-template-library) (`src/library/native/` on `feat/native-web-primitives` → `dev`) and then synced back here.
+
+- Full provenance map: [docs/UPSTREAM_PROVENANCE.md](docs/UPSTREAM_PROVENANCE.md)
+- Modern Web Guidance baseline scan: `npx -y modern-web-guidance@latest legacy-scan index.html styles src --json` (**0 findings**)
+
+## Community Standards & Governance
+
+- [CONTRIBUTING.md](CONTRIBUTING.md) — Private-repo guardrails, zero-dependency rules, upstream-first promotion workflow, and test gates
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — Contributor Covenant community expectations
+- [SECURITY.md](SECURITY.md) — Strict CSP, path confinement, Tailscale-only privacy posture, and reporting SLA
+- [SUPPORT.md](SUPPORT.md) — Troubleshooting guide for Private Server, Tailscale, ADB, and tests
+- [CHANGELOG.md](CHANGELOG.md) — Release and modernization history
+- [LICENSE](LICENSE) — Apache License 2.0
 
 *This repository contains no media files — everything stays 100% private on your local device or personal Google Drive.*
