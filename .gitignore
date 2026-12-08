@@ -1,6 +1,11 @@
 # Local media & private files — NEVER commit
 media/
+.prismview_thumbs/
+_prismview_sounds/
 .tmp.*
+.env
+.env.*
+!.env.example
 *.jpg
 *.jpeg
 *.jfif

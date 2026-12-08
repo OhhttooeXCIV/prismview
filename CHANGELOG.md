@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (`dev` / `feat/web-guidance-modernization`)
+## [2.0.0] - 2026-12-08
 
 ### Upstream Template Library Adoption & Community Standards
 - Synced promoted zero-dependency native web-platform primitives from [`Sankofa-Digital-Studio/sankofa-visual-template-library`](https://github.com/Sankofa-Digital-Studio/sankofa-visual-template-library) (`feat/native-web-primitives`, commit `7e4187d`) into `src/nativeDialogs.js` and `src/overlayInert.js`, removing 42 lines of duplicated fallback/loader code in `src/app.js` (`a930298`).
