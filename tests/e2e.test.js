@@ -290,12 +290,27 @@ describe("Full-Suite Mobile-Emulated E2E (390x844 Touch • 2,500-file library)"
       serverSounds: 1
     });
 
-    // 8. Exercise Viewer, Groups, Analytics, Living Wall, Flow Triage & Command Palette on mobile
+    // 8. Exercise Viewer, Native Prompt Dialog, Groups, Analytics, Living Wall, Flow Triage, Privacy inert & Command Palette on mobile
     await evalJS(`document.querySelector('#mediaGrid .tile').click()`);
     await new Promise((r) => setTimeout(r, 250));
     await assertNoOverflow("viewer");
     await evalJS(`document.getElementById('infoBtn').click(); document.getElementById('infoBtn').click();`);
     await evalJS(`document.getElementById('adjustBtn').click(); document.getElementById('adjustBtn').click();`);
+
+    // Native <dialog> jump-to-index prompt (replaces window.prompt)
+    const jumpCheck = await evalJS(`(async () => {
+      document.getElementById('vSub').click();
+      const dlg = document.getElementById('appPromptDialog');
+      const opened = dlg.open;
+      const inp = document.getElementById('appPromptInput');
+      inp.value = '5';
+      document.getElementById('appPromptConfirmBtn').click();
+      await new Promise(r => setTimeout(r, 120));
+      return { opened, closed: !dlg.open, sub: document.getElementById('vSub').textContent };
+    })()`);
+    assert.equal(jumpCheck.opened, true, "Native prompt dialog should open");
+    assert.equal(jumpCheck.closed, true, "Native prompt dialog should close on submit");
+    assert.match(jumpCheck.sub, /^5 \/ 2,500/);
 
     await evalJS(`document.getElementById('analyticsBtnTop').click()`);
     await assertNoOverflow("analytics");
@@ -303,13 +318,22 @@ describe("Full-Suite Mobile-Emulated E2E (390x844 Touch • 2,500-file library)"
 
     await evalJS(`document.getElementById('wallBtnTop').click()`);
     await new Promise((r) => setTimeout(r, 200));
+    assert.equal(await evalJS(`document.getElementById('appRoot').inert`), true, "appRoot should be inert under Living Wall");
     await assertNoOverflow("living_wall");
     await evalJS(`document.getElementById('wallExitBtn').click()`);
+    assert.equal(await evalJS(`document.getElementById('appRoot').inert`), false, "appRoot should restore interactivity after Living Wall");
 
     await evalJS(`document.getElementById('triageBtnTop').click()`);
     await new Promise((r) => setTimeout(r, 200));
+    assert.equal(await evalJS(`document.getElementById('appRoot').inert`), true, "appRoot should be inert under Flow Triage");
     await assertNoOverflow("flow_triage");
     await evalJS(`document.getElementById('triageExitBtn').click()`);
+    assert.equal(await evalJS(`document.getElementById('appRoot').inert`), false, "appRoot should restore interactivity after Flow Triage");
+
+    await evalJS(`document.getElementById('privacyBtnTop').click()`);
+    assert.equal(await evalJS(`document.getElementById('appRoot').inert`), true, "appRoot should be inert under Privacy Curtain");
+    await evalJS(`document.getElementById('privacyCurtain').click()`);
+    assert.equal(await evalJS(`document.getElementById('appRoot').inert`), false, "appRoot should restore interactivity after Privacy Curtain");
 
     await evalJS(`document.getElementById('cmdBtnTop').click()`);
     await assertNoOverflow("command_palette");

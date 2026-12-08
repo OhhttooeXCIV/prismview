@@ -207,6 +207,7 @@
 .home-wrap {
   height: 100%;
   overflow-y: auto;
+  container-type: inline-size;
   display: grid;
   place-items: center;
   padding: 24px 16px calc(24px + env(safe-area-inset-bottom));
@@ -219,6 +220,18 @@
   padding: 28px 24px;
   box-shadow: var(--shadow);
   backdrop-filter: blur(16px);
+}
+@container (max-width: 480px) {
+  .hero-card {
+    padding: 20px 16px;
+    border-radius: 20px;
+  }
+  .hero-actions .btn {
+    flex: 1 1 100%;
+  }
+  .feature-grid {
+    grid-template-columns: 1fr;
+  }
 }
 .hero-badge {
   display: inline-flex;
@@ -239,12 +252,14 @@
   font-weight: 850;
   letter-spacing: -0.02em;
   line-height: 1.2;
+  text-wrap: balance;
 }
 .hero-card > p {
   margin: 10px 0 0;
   color: var(--muted);
   line-height: 1.55;
   font-size: 14px;
+  text-wrap: pretty;
 }
 .hero-actions {
   margin-top: 20px;
@@ -357,14 +372,15 @@
   text-align: center;
   box-shadow: 0 0 80px rgba(110, 168, 255, 0.25);
 }
-.drop-box h3 { margin: 12px 0 6px; font-size: 20px; }
-.drop-box p { margin: 0; color: var(--muted); font-size: 13.5px; }
+.drop-box h3 { margin: 12px 0 6px; font-size: 20px; text-wrap: balance; }
+.drop-box p { margin: 0; color: var(--muted); font-size: 13.5px; text-wrap: pretty; }
 
 /* Gallery Screen */
 .gallery-scroll {
   height: 100%;
   overflow-y: auto;
   overflow-x: hidden;
+  scrollbar-gutter: stable;
   padding: 0 14px 36px;
   -webkit-overflow-scrolling: touch;
 }
@@ -373,6 +389,7 @@
   position: sticky;
   top: 0;
   z-index: 15;
+  container-type: inline-size;
   margin: 0 -14px 12px;
   padding: 10px 14px 12px;
   background: linear-gradient(to bottom, rgba(7, 8, 13, 0.96) 72%, rgba(7, 8, 13, 0));
@@ -381,6 +398,15 @@
   display: flex;
   flex-direction: column;
   gap: 9px;
+}
+@container (max-width: 520px) {
+  .toolbar-row {
+    gap: 6px;
+  }
+  .search-box {
+    flex: 1 1 100%;
+    order: -1;
+  }
 }
 
 .toolbar-row {
@@ -665,8 +691,8 @@
   text-align: center;
   color: var(--muted);
 }
-.empty-state h3 { margin: 0 0 6px; color: var(--text); font-size: 17px; }
-.empty-state p { margin: 0 0 16px; font-size: 13px; }
+.empty-state h3 { margin: 0 0 6px; color: var(--text); font-size: 17px; text-wrap: balance; }
+.empty-state p { margin: 0 0 16px; font-size: 13px; text-wrap: pretty; }
 
 .fab-top {
   position: fixed;
@@ -728,7 +754,7 @@
   box-shadow: 0 0 0 2px rgba(110, 168, 255, 0.12);
 }
 
-/* Native Modal Dialogs (Modern Web Guidance compliant) */
+/* Native Modal Dialogs (Modern Web Guidance compliant: @starting-style + discrete top-layer transitions) */
 dialog {
   border: 1px solid var(--stroke-strong);
   border-radius: 24px;
@@ -740,20 +766,64 @@ dialog {
   width: 100%;
   max-height: 84dvh;
   overflow: hidden;
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 0.22s;
+  transition-timing-function: var(--ease-out);
+  transition-behavior: allow-discrete;
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog {
+    transform: translateY(8px) scale(0.97);
+  }
 }
 dialog[open] {
   display: flex;
   flex-direction: column;
+  opacity: 1;
+}
+@starting-style {
+  dialog[open] {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open] {
+    transform: translateY(0) scale(1);
+  }
+  @starting-style {
+    dialog[open] {
+      transform: translateY(8px) scale(0.97);
+    }
+  }
 }
 dialog:modal {
   overscroll-behavior: contain;
 }
 dialog::backdrop {
-  background: rgba(2, 3, 8, 0.72);
+  background-color: rgba(2, 3, 8, 0);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   overflow: hidden;
   overscroll-behavior: contain;
+  transition-property: background-color, display, overlay;
+  transition-duration: 0.22s;
+  transition-timing-function: var(--ease-out);
+  transition-behavior: allow-discrete;
+}
+dialog[open]::backdrop {
+  background-color: rgba(2, 3, 8, 0.72);
+}
+@starting-style {
+  dialog[open]::backdrop {
+    background-color: rgba(2, 3, 8, 0);
+  }
+}
+dialog > form[method="dialog"] {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: inherit;
 }
 
 /* Bottom-sheet variant for Groups dialog */
@@ -778,15 +848,18 @@ dialog.sheet-dialog {
   margin: 0;
   font-size: 16px;
   font-weight: 850;
+  text-wrap: balance;
 }
 .dlg-head p {
   margin: 2px 0 0;
   font-size: 12px;
   color: var(--muted);
+  text-wrap: pretty;
 }
 .dlg-body {
   padding: 14px 18px 18px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -951,8 +1024,8 @@ kbd {
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid var(--stroke);
 }
-.privacy-card h2 { margin: 8px 0 4px; font-size: 18px; }
-.privacy-card p { margin: 0; font-size: 13px; color: var(--muted); }
+.privacy-card h2 { margin: 8px 0 4px; font-size: 18px; text-wrap: balance; }
+.privacy-card p { margin: 0; font-size: 13px; color: var(--muted); text-wrap: pretty; }
 
 /* Toast */
 .toast {

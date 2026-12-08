@@ -1311,6 +1311,25 @@
   </div>
 </dialog>
 
+<!-- REUSABLE NATIVE PROMPT / CONFIRM DIALOG -->
+<dialog id="appPromptDialog" closedby="any" aria-labelledby="appPromptTitle">
+  <form method="dialog" id="appPromptForm">
+    <div class="dlg-head">
+      <div>
+        <h1 id="appPromptTitle">Confirm</h1>
+        <p id="appPromptMsg"></p>
+      </div>
+    </div>
+    <div class="dlg-body" id="appPromptInputWrap" hidden>
+      <input class="mini-input" id="appPromptInput" type="text" autocomplete="off" aria-labelledby="appPromptTitle" />
+    </div>
+    <div class="dlg-foot">
+      <button class="btn ghost" id="appPromptCancelBtn" type="button" autofocus>Cancel</button>
+      <button class="btn primary" id="appPromptConfirmBtn" type="submit" value="confirm">Confirm</button>
+    </div>
+  </form>
+</dialog>
+
 <!-- DELETE / SOFT-HIDE CONFIRMATION DIALOG -->
 <dialog id="deleteDialog" closedby="any" aria-labelledby="deleteDialogTitle">
   <div class="dlg-head">
