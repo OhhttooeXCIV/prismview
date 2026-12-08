@@ -169,11 +169,40 @@ describe("Full-Suite Mobile-Emulated E2E (390x844 Touch • 2,500-file library)"
     };
 
     const assertNoOverflow = async (label) => {
-      const ov = await evalJS(`(() => ({
-        doc: document.documentElement.scrollWidth - window.innerWidth,
-        body: document.body.scrollWidth - window.innerWidth
-      }))()`);
+      const ov = await evalJS(`(() => {
+        const W = window.innerWidth;
+        const doc = document.documentElement.scrollWidth - W;
+        const body = document.body.scrollWidth - W;
+        const clipped = [];
+        const containers = [
+          ".app", ".top", ".top-actions", ".gallery-toolbar", ".toolbar-row",
+          ".nav", ".bottom", ".v-top", ".v-top-actions", ".v-dock",
+          ".wall-dock", ".triage-top", ".triage-controls", ".compare-top", ".batch-bar",
+          "dialog[open]"
+        ];
+        for (const sel of containers) {
+          for (const el of document.querySelectorAll(sel)) {
+            const cs = getComputedStyle(el);
+            if (cs.display === "none" || cs.visibility === "hidden") continue;
+            if (el.closest(".screen") && !el.closest(".screen.active")) continue;
+            if (el.closest(".wall-overlay") && !el.closest(".wall-overlay.show")) continue;
+            if (el.closest(".triage-overlay") && !el.closest(".triage-overlay.show")) continue;
+            if (el.closest(".compare-view") && !el.closest(".compare-view.show")) continue;
+            if (el.classList.contains("batch-bar") && !el.classList.contains("show")) continue;
+            const r = el.getBoundingClientRect();
+            if (r.width === 0 || r.height === 0) continue;
+            if (r.right > W + 2 || r.left < -2) {
+              clipped.push({ sel, id: el.id || el.tagName, left: Math.round(r.left), right: Math.round(r.right), W });
+            }
+          }
+        }
+        const topEl = document.querySelector(".top");
+        const topW = topEl ? Math.round(topEl.clientWidth) : W;
+        return { doc, body, topW, W, clipped };
+      })()`);
       assert.ok(ov.doc <= 2 && ov.body <= 2, `Horizontal overflow on ${label}: ${JSON.stringify(ov)}`);
+      assert.ok(ov.topW <= ov.W + 1, `Top bar blew out viewport on ${label}: ${JSON.stringify(ov)}`);
+      assert.deepEqual(ov.clipped, [], `Clipped elements on ${label}: ${JSON.stringify(ov.clipped)}`);
     };
 
     // 4. Open app, accept 18+ gate, wait for Private Server banner
@@ -185,7 +214,11 @@ describe("Full-Suite Mobile-Emulated E2E (390x844 Touch • 2,500-file library)"
       }
       throw new Error('Private Server banner did not appear');
     })()`);
-    await evalJS(`document.querySelector('#gateDialog button.primary')?.click()`);
+    const gateClosed = await evalJS(`(() => {
+      document.getElementById('gateYes')?.click();
+      return !document.getElementById('gateDialog')?.open;
+    })()`);
+    assert.equal(gateClosed, true, "18+ gate dialog must close when clicking #gateYes");
     await assertNoOverflow("home");
 
     // 5. Click Stream Library — verify blocking loader appears & all 2,500 files load swiftly
@@ -208,6 +241,33 @@ describe("Full-Suite Mobile-Emulated E2E (390x844 Touch • 2,500-file library)"
     assert.match(loadInfo.stats, /2,500/);
     assert.ok(loadInfo.ms < 4000, `Loading 2,500 items should be fast, got ${loadInfo.ms}ms`);
     await assertNoOverflow("gallery");
+
+    // Multi-breakpoint responsive sweep on Gallery (320px through 1440px)
+    const bps = [
+      { label: "gallery_320", w: 320, h: 740, mobile: true, expectedCols: "2" },
+      { label: "gallery_360", w: 360, h: 800, mobile: true, expectedCols: "2" },
+      { label: "gallery_768", w: 768, h: 1024, mobile: true, expectedCols: "3" },
+      { label: "gallery_1440", w: 1440, h: 900, mobile: false, expectedCols: "5" }
+    ];
+    for (const bp of bps) {
+      await cdp.send("Emulation.setDeviceMetricsOverride", {
+        width: bp.w,
+        height: bp.h,
+        deviceScaleFactor: bp.mobile ? 2 : 1,
+        mobile: bp.mobile
+      });
+      await new Promise((r) => setTimeout(r, 120));
+      await assertNoOverflow(bp.label);
+      const cols = await evalJS(`getComputedStyle(document.documentElement).getPropertyValue('--cols').trim()`);
+      assert.equal(cols, bp.expectedCols, `Expected --cols=${bp.expectedCols} at ${bp.w}x${bp.h}, got ${cols}`);
+    }
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: 390,
+      height: 844,
+      deviceScaleFactor: 3,
+      mobile: true
+    });
+    await new Promise((r) => setTimeout(r, 120));
 
     // 6. Test filter, sort, search & clear speed (< 800ms each with blocking loader dismissing cleanly!)
     const ops = await evalJS(`(async () => {
@@ -278,9 +338,11 @@ describe("Full-Suite Mobile-Emulated E2E (390x844 Touch • 2,500-file library)"
         body: new Uint8Array([73, 68, 51, 3, 0, 0, 0, 0, 0, 0])
       });
       const list = await (await fetch('./api/sounds')).json();
-      document.getElementById('settingsDialog').close();
+      await new Promise(r => setTimeout(r, 50));
       return { topStopVisible, settingsStopVisible, topStopHidden, selReset, uploadOk: up.ok, serverSounds: list.sounds.length };
     })()`);
+    await assertNoOverflow("settings");
+    await evalJS(`document.getElementById('settingsDialog').close()`);
     assert.deepEqual(soundCheck, {
       topStopVisible: true,
       settingsStopVisible: true,
@@ -294,6 +356,14 @@ describe("Full-Suite Mobile-Emulated E2E (390x844 Touch • 2,500-file library)"
     await evalJS(`document.querySelector('#mediaGrid .tile').click()`);
     await new Promise((r) => setTimeout(r, 250));
     await assertNoOverflow("viewer");
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 320, height: 740, deviceScaleFactor: 2, mobile: true });
+    await new Promise((r) => setTimeout(r, 100));
+    await assertNoOverflow("viewer_320");
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 2, mobile: true });
+    await new Promise((r) => setTimeout(r, 100));
+    await assertNoOverflow("viewer_360");
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
+    await new Promise((r) => setTimeout(r, 100));
     await evalJS(`document.getElementById('infoBtn').click(); document.getElementById('infoBtn').click();`);
     await evalJS(`document.getElementById('adjustBtn').click(); document.getElementById('adjustBtn').click();`);
 
@@ -305,7 +375,10 @@ describe("Full-Suite Mobile-Emulated E2E (390x844 Touch • 2,500-file library)"
       const inp = document.getElementById('appPromptInput');
       inp.value = '5';
       document.getElementById('appPromptConfirmBtn').click();
-      await new Promise(r => setTimeout(r, 120));
+      for (let i = 0; i < 40; i++) {
+        if (!dlg.open && /^5 \\/ 2,500/.test(document.getElementById('vSub').textContent)) break;
+        await new Promise(r => setTimeout(r, 25));
+      }
       return { opened, closed: !dlg.open, sub: document.getElementById('vSub').textContent };
     })()`);
     assert.equal(jumpCheck.opened, true, "Native prompt dialog should open");

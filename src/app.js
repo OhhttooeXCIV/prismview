@@ -470,8 +470,9 @@ function revokeAllUrls() {
 }
 
 // ---------- Apply Preferences ----------
-function computeCols() {
-  const w = window.innerWidth;
+let lastCols = 0;
+function computeCols(width = appRoot?.clientWidth || window.innerWidth) {
+  const w = width || window.innerWidth;
   let base = 2;
   if (w >= 1450) base = 6;
   else if (w >= 1120) base = 5;
@@ -484,9 +485,20 @@ function computeCols() {
   return base;
 }
 
+function syncResponsiveCols(force = false) {
+  const nextCols = computeCols();
+  if (force || nextCols !== lastCols) {
+    lastCols = nextCols;
+    document.documentElement.style.setProperty("--cols", String(nextCols));
+    if (prefs.layout === "masonry" && state.activeList.length) {
+      resetAndRenderGallery();
+    }
+  }
+}
+
 function applyPrefsToUI() {
   document.documentElement.dataset.theme = prefs.theme;
-  document.documentElement.style.setProperty("--cols", String(computeCols()));
+  syncResponsiveCols(true);
   document.documentElement.style.setProperty("--grid-ratio", prefs.gridRatio);
 
   $("optTheme").value = prefs.theme;
@@ -558,7 +570,7 @@ function showScreen(name, useTransition = true) {
 
   if (useTransition && document.startViewTransition && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
     const vt = document.startViewTransition(applyDom);
-    vt.finished.finally(routeFocus);
+    vt.finished.catch(() => {}).finally(routeFocus);
   } else {
     applyDom();
     routeFocus();
@@ -2625,8 +2637,7 @@ $("layoutToggleBtn").addEventListener("click", () => {
 $("densityBtn").addEventListener("click", () => {
   prefs.density = (prefs.density + 1) % 3;
   savePrefs(prefs);
-  document.documentElement.style.setProperty("--cols", String(computeCols()));
-  if (prefs.layout === "masonry") resetAndRenderGallery();
+  syncResponsiveCols(true);
   const names = ["Compact", "Comfortable", "Large"];
   ping(`Grid density: ${names[prefs.density]}`);
 });
@@ -7064,7 +7075,7 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
-// Resize handling + ResizeObserver on stage (handles View Transitions & Fullscreen reliably)
+// Resize handling + ResizeObserver on stage & appRoot (handles View Transitions, Fullscreen & container resizes reliably)
 if ("ResizeObserver" in window) {
   let lastStageW = 0, lastStageH = 0;
   const stageRO = new ResizeObserver((entries) => {
@@ -7078,18 +7089,16 @@ if ("ResizeObserver" in window) {
     }
   });
   stageRO.observe(stage);
+
+  const appRO = new ResizeObserver(() => {
+    syncResponsiveCols();
+  });
+  appRO.observe(appRoot);
 }
 
-let lastCols = computeCols();
+syncResponsiveCols(true);
 window.addEventListener("resize", () => {
-  const nextCols = computeCols();
-  if (nextCols !== lastCols) {
-    lastCols = nextCols;
-    document.documentElement.style.setProperty("--cols", String(nextCols));
-    if (prefs.layout === "masonry" && state.activeList.length) {
-      resetAndRenderGallery();
-    }
-  }
+  syncResponsiveCols();
   if (state.screen === "viewer" && currentItem()) {
     fitToScreen(false);
   }
