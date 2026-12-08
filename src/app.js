@@ -29,6 +29,7 @@ import { renderCollageCanvas } from "./collage.js";
 import { readExifFromFile } from "./exif.js";
 import { AmbientSoundscape } from "./ambientAudio.js";
 import { createVaultRecord, verifyPinAgainstRecord, loadVaultRecord, saveVaultRecord, isValidPin } from "./vault.js";
+import { createNativeDialogController } from "./nativeDialogs.js";
 
 const soundscape = new AmbientSoundscape();
 let smartPlaylists = loadSmartPlaylists();
@@ -80,6 +81,16 @@ const putMetaBatch = (records) => persistMetaBatch(metaMap, records);
 
 // ---------- DOM Elements ----------
 const appRoot = $("appRoot");
+const nativeDialogs = createNativeDialogController({
+  dialog: $("appPromptDialog"),
+  form: $("appPromptForm"),
+  titleEl: $("appPromptTitle"),
+  messageEl: $("appPromptMsg"),
+  inputWrap: $("appPromptInputWrap"),
+  inputEl: $("appPromptInput"),
+  cancelBtn: $("appPromptCancelBtn"),
+  confirmBtn: $("appPromptConfirmBtn")
+});
 const appSub = $("appSub");
 const screenHome = $("screenHome");
 const screenGallery = $("screenGallery");
@@ -238,11 +249,19 @@ function ping(msg) {
 }
 
 let busyDepth = 0;
+function syncAppRootInert() {
+  const covered = busyDepth > 0 ||
+    privacyCurtain.classList.contains("show") ||
+    $("livingWall").classList.contains("show") ||
+    $("triageOverlay").classList.contains("show");
+  appRoot.inert = covered;
+}
 function showBusyLoader(title = "Working…", sub = "Please wait a moment") {
   busyDepth++;
   $("busyTitle").textContent = title;
   $("busySub").textContent = sub;
   $("busyOverlay").classList.add("show");
+  syncAppRootInert();
 }
 function updateBusyLoader(title, sub) {
   if (title != null) $("busyTitle").textContent = title;
@@ -251,6 +270,7 @@ function updateBusyLoader(title, sub) {
 function hideBusyLoader(force = false) {
   busyDepth = force ? 0 : Math.max(0, busyDepth - 1);
   if (busyDepth === 0) $("busyOverlay").classList.remove("show");
+  syncAppRootInert();
 }
 function nextPaint() {
   return new Promise((resolve) => {
@@ -432,7 +452,11 @@ async function getItemUrl(item, opts = {}) {
     try {
       if (item.source === "gdrive" && item.driveId) {
         if (item.type === "video" && prefs.dataSaver && item.size > 150 * 1024 * 1024 && !item._confirmedLarge) {
-          const ok = window.confirm(`"${item.name}" is ${fmtBytes(item.size)}. Stream full video over network?`);
+          const ok = await nativeDialogs.confirm({
+            title: "Stream Large Video?",
+            message: `"${item.name}" is ${fmtBytes(item.size)}. Stream full video over network?`,
+            confirmLabel: "Stream Video"
+          });
           if (!ok) return null;
           item._confirmedLarge = true;
         }
@@ -2216,6 +2240,7 @@ function syncVaultUI() {
 
 function setPrivacyBlur(on) {
   privacyCurtain.classList.toggle("show", on);
+  syncAppRootInert();
   const hasPin = !!vaultRecord;
   $("vaultPinBox").classList.toggle("show", on && hasPin);
   $("privacyTitle").textContent = hasPin ? "Vault Locked" : "Privacy Shield Active";
@@ -2744,10 +2769,16 @@ function toggleVideoPlay() {
 $("vidPlayBtn").addEventListener("click", toggleVideoPlay);
 
 // Jump-to-index by clicking viewer counter
-vSub.addEventListener("click", (e) => {
+vSub.addEventListener("click", async (e) => {
   e.stopPropagation();
   if (state.activeList.length < 2) return;
-  const raw = window.prompt(`Jump to item number (1 – ${state.activeList.length.toLocaleString()}):`, String(state.idx + 1));
+  const raw = await nativeDialogs.prompt({
+    title: "Jump to Item",
+    message: `Enter an item number from 1 to ${state.activeList.length.toLocaleString()}:`,
+    defaultValue: String(state.idx + 1),
+    inputMode: "numeric",
+    confirmLabel: "Jump"
+  });
   if (!raw) return;
   const num = parseInt(raw.replace(/[^0-9]/g, ""), 10);
   if (!Number.isFinite(num) || num < 1 || num > state.activeList.length) {
@@ -2943,10 +2974,26 @@ privacyCurtain.addEventListener("keydown", (e) => {
 });
 
 $("setVaultPinBtn").addEventListener("click", async () => {
-  const pin = window.prompt("Enter a 4–8 digit Privacy Vault PIN:");
+  const pin = await nativeDialogs.prompt({
+    title: "Set Privacy Vault PIN",
+    message: "Enter a 4–8 digit numeric PIN to lock your Privacy Shield.",
+    placeholder: "••••",
+    inputType: "password",
+    inputMode: "numeric",
+    maxLength: 8,
+    confirmLabel: "Next"
+  });
   if (!pin) return;
   if (!isValidPin(pin.trim())) { ping("PIN must be 4 to 8 digits"); return; }
-  const confirmPin = window.prompt("Confirm your Privacy Vault PIN:");
+  const confirmPin = await nativeDialogs.prompt({
+    title: "Confirm Privacy Vault PIN",
+    message: "Re-enter your 4–8 digit PIN to confirm.",
+    placeholder: "••••",
+    inputType: "password",
+    inputMode: "numeric",
+    maxLength: 8,
+    confirmLabel: "Enable Lock"
+  });
   if (confirmPin !== pin) { ping("PINs did not match"); return; }
   vaultRecord = await createVaultRecord(pin.trim());
   saveVaultRecord(vaultRecord);
@@ -2955,7 +3002,16 @@ $("setVaultPinBtn").addEventListener("click", async () => {
 });
 $("clearVaultPinBtn").addEventListener("click", async () => {
   if (!vaultRecord) return;
-  const curPin = window.prompt("Enter current Privacy PIN to remove lock:");
+  const curPin = await nativeDialogs.prompt({
+    title: "Remove Privacy Vault PIN",
+    message: "Enter your current Privacy PIN to remove the lock.",
+    placeholder: "••••",
+    inputType: "password",
+    inputMode: "numeric",
+    maxLength: 8,
+    confirmLabel: "Remove Lock",
+    danger: true
+  });
   if (!curPin || !(await verifyPinAgainstRecord(curPin.trim(), vaultRecord))) {
     ping("Incorrect PIN — lock kept active");
     return;
@@ -3531,7 +3587,14 @@ $("batchFavBtn").addEventListener("click", () => {
 $("batchRateBtn").addEventListener("click", async () => {
   const items = getSelectedItems();
   if (!items.length) return;
-  const raw = window.prompt(`Set star rating (0–5) for ${items.length} selected items:`, "5");
+  const raw = await nativeDialogs.prompt({
+    title: "Rate Selected Items",
+    message: `Set star rating (0–5) for ${items.length.toLocaleString()} selected item${items.length === 1 ? "" : "s"}:`,
+    defaultValue: "5",
+    inputMode: "numeric",
+    maxLength: 1,
+    confirmLabel: "Apply Rating"
+  });
   if (raw == null) return;
   const stars = clamp(parseInt(raw, 10) || 0, 0, 5);
   await putCurBatch(items.map((it) => ({ ...getCur(it.relPath), rating: stars })));
@@ -3543,7 +3606,12 @@ $("batchRateBtn").addEventListener("click", async () => {
 $("batchTagBtn").addEventListener("click", async () => {
   const items = getSelectedItems();
   if (!items.length) return;
-  const raw = window.prompt(`Add comma-separated tags to ${items.length} selected items:`, "");
+  const raw = await nativeDialogs.prompt({
+    title: "Tag Selected Items",
+    message: `Add comma-separated tags to ${items.length.toLocaleString()} selected item${items.length === 1 ? "" : "s"}:`,
+    placeholder: "e.g. favorites, travel, studio",
+    confirmLabel: "Add Tags"
+  });
   if (!raw) return;
   const tags = raw.split(",").map((t) => t.trim().replace(/^#+/, "")).filter(Boolean);
   if (!tags.length) return;
@@ -3558,7 +3626,12 @@ $("batchTagBtn").addEventListener("click", async () => {
 $("batchAlbumBtn").addEventListener("click", async () => {
   const items = getSelectedItems();
   if (!items.length) return;
-  const alb = window.prompt(`Add ${items.length} selected items to album name:`, "");
+  const alb = await nativeDialogs.prompt({
+    title: "Add to Album",
+    message: `Add ${items.length.toLocaleString()} selected item${items.length === 1 ? "" : "s"} to an album:`,
+    placeholder: "Album name",
+    confirmLabel: "Add to Album"
+  });
   if (!alb || !alb.trim()) return;
   const name = alb.trim();
   await putCurBatch(items.map((it) => {
@@ -3597,7 +3670,13 @@ $("batchZipBtn").addEventListener("click", async () => {
   const items = getSelectedItems();
   if (!items.length) return;
   if (items.length > 250) {
-    if (!window.confirm(`Exporting ${items.length} files into an in-memory ZIP may use substantial RAM. Continue?`)) return;
+    const ok = await nativeDialogs.confirm({
+      title: "Large ZIP Export",
+      message: `Exporting ${items.length.toLocaleString()} files into an in-memory ZIP may use substantial RAM. Continue?`,
+      confirmLabel: "Export ZIP",
+      danger: true
+    });
+    if (!ok) return;
   }
   ping(`Packing ${items.length} files into ZIP…`);
   const usedNames = new Set();
@@ -5466,6 +5545,7 @@ function openLivingWall() {
   pauseActiveVideo();
   wallState.open = true;
   $("livingWall").classList.add("show");
+  syncAppRootInert();
   buildWallGrid();
   restartWallTimer();
   ping("Living Wall active — hover any tile to Pin, ♥, Swap, or Expand");
@@ -5477,6 +5557,7 @@ function closeLivingWall() {
   wallState.timer = null;
   $("livingWall").querySelectorAll("video").forEach((v) => v.pause());
   $("livingWall").classList.remove("show");
+  syncAppRootInert();
 }
 
 $("wallBtnTop").addEventListener("click", openLivingWall);
@@ -5732,6 +5813,7 @@ function openFlowTriage() {
   triage.stats = { done: 0, fav: 0, star: 0, hide: 0 };
   buildTriageQueue();
   $("triageOverlay").classList.add("show");
+  syncAppRootInert();
   renderTriageStack();
 }
 
@@ -5739,6 +5821,7 @@ function closeFlowTriage() {
   triage.open = false;
   $("triageOverlay").querySelectorAll("video").forEach((v) => v.pause());
   $("triageOverlay").classList.remove("show");
+  syncAppRootInert();
   rebuildActiveList(true);
   renderSerendipityStrip();
 }
