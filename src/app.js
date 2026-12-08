@@ -29,7 +29,12 @@ import { renderCollageCanvas } from "./collage.js";
 import { readExifFromFile } from "./exif.js";
 import { AmbientSoundscape } from "./ambientAudio.js";
 import { createVaultRecord, verifyPinAgainstRecord, loadVaultRecord, saveVaultRecord, isValidPin } from "./vault.js";
-import { createNativeDialogController } from "./nativeDialogs.js";
+import {
+  createNativeDialogController,
+  installDialogClosedByFallback,
+  installInvokerCommandsFallback
+} from "./nativeDialogs.js";
+import { createBlockingLoaderController, nextPaint } from "./overlayInert.js";
 
 const soundscape = new AmbientSoundscape();
 let smartPlaylists = loadSmartPlaylists();
@@ -37,20 +42,9 @@ let vaultRecord = loadVaultRecord();
 
 const $ = (id) => document.getElementById(id);
 
-// ---------- Dialog closedby fallback (Modern Web Guidance) ----------
-if (!("closedBy" in HTMLDialogElement.prototype)) {
-  const outside = (e, dlg) => {
-    const r = dlg.getBoundingClientRect();
-    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
-  };
-  for (const dlg of document.querySelectorAll('dialog[closedby="any"]')) {
-    let pressedOutside = false;
-    dlg.addEventListener("pointerdown", (e) => { pressedOutside = outside(e, dlg); });
-    dlg.addEventListener("pointerup", (e) => {
-      if (pressedOutside && outside(e, dlg)) dlg.close();
-    });
-  }
-}
+// ---------- Dialog closedby & Invoker Commands fallbacks (Sankofa Native Primitives) ----------
+installDialogClosedByFallback(document);
+installInvokerCommandsFallback(document);
 
   const prefs = loadPrefs();
 const favorites = loadFavs();
@@ -248,47 +242,22 @@ function ping(msg) {
   toastTimer = setTimeout(() => toastEl.classList.remove("show"), 1900);
 }
 
-let busyDepth = 0;
-function syncAppRootInert() {
-  const covered = busyDepth > 0 ||
+const busyLoader = createBlockingLoaderController({
+  overlayEl: $("busyOverlay"),
+  titleEl: $("busyTitle"),
+  subEl: $("busySub"),
+  inertTarget: appRoot,
+  extraCoverageCheck: () => (
     privacyCurtain.classList.contains("show") ||
     $("livingWall").classList.contains("show") ||
-    $("triageOverlay").classList.contains("show");
-  appRoot.inert = covered;
-}
-function showBusyLoader(title = "Working…", sub = "Please wait a moment") {
-  busyDepth++;
-  $("busyTitle").textContent = title;
-  $("busySub").textContent = sub;
-  $("busyOverlay").classList.add("show");
-  syncAppRootInert();
-}
-function updateBusyLoader(title, sub) {
-  if (title != null) $("busyTitle").textContent = title;
-  if (sub != null) $("busySub").textContent = sub;
-}
-function hideBusyLoader(force = false) {
-  busyDepth = force ? 0 : Math.max(0, busyDepth - 1);
-  if (busyDepth === 0) $("busyOverlay").classList.remove("show");
-  syncAppRootInert();
-}
-function nextPaint() {
-  return new Promise((resolve) => {
-    let done = false;
-    const finish = () => { if (!done) { done = true; resolve(); } };
-    const fallback = setTimeout(finish, 60);
-    requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(fallback); finish(); }));
-  });
-}
-async function runWithLoader(title, sub, fn) {
-  showBusyLoader(title, sub);
-  try {
-    await nextPaint();
-    return await fn(updateBusyLoader);
-  } finally {
-    hideBusyLoader();
-  }
-}
+    $("triageOverlay").classList.contains("show")
+  )
+});
+const syncAppRootInert = () => busyLoader.syncInert();
+const showBusyLoader = (title = "Working…", sub = "Please wait a moment") => busyLoader.show(title, sub);
+const updateBusyLoader = (title, sub) => busyLoader.update(title, sub);
+const hideBusyLoader = (force = false) => busyLoader.hide(force);
+const runWithLoader = (title, sub, fn) => busyLoader.run(title, sub, () => fn(updateBusyLoader));
 
 // ---------- LRU Blob URL Pool (keeps RAM tiny even with 20,000+ files!) ----------
 const urlLRU = new Map(); // itemId -> { item, url }
@@ -2882,19 +2851,8 @@ $("downloadItemBtn").addEventListener("click", async () => {
   a.remove();
 });
 
-// Settings & Shortcuts dialogs use declarative commandfor/command in HTML;
-// zero-dependency fallback for browsers lacking native Invoker Commands API.
-if (!("commandForElement" in HTMLButtonElement.prototype)) {
-  document.addEventListener("click", (e) => {
-    const btn = e.target?.closest?.("button[commandfor][command]");
-    if (!btn) return;
-    const target = document.getElementById(btn.getAttribute("commandfor"));
-    if (!(target instanceof HTMLDialogElement)) return;
-    const cmd = btn.getAttribute("command");
-    if (cmd === "show-modal" && !target.open) target.showModal();
-    else if (cmd === "close" && target.open) target.close();
-  });
-}
+// Settings & Shortcuts dialogs use declarative commandfor/command in HTML
+// (fallback installed via Sankofa nativeDialogs.installInvokerCommandsFallback).
 $("openShortcutsFromSettings").addEventListener("click", () => {
   settingsDialog.close();
   shortcutsDialog.showModal();
