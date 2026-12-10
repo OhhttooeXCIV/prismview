@@ -114,6 +114,7 @@ const viewer = $("viewer");
 const ambientBg = $("ambientBg");
 const stage = $("stage");
 const slideTrack = $("slideTrack");
+const viewerStatus = $("viewerStatus");
 const mediaWrap = $("mediaWrap");
 const swipePill = $("swipePill");
 const vTitle = $("vTitle");
@@ -536,6 +537,7 @@ function showScreen(name, useTransition = true) {
 
   const applyDom = () => {
     if (prev === "viewer" && name !== "viewer") {
+      state.viewerLoadToken++;
       pauseActiveVideo();
       stopSlideshow();
       if (state.loupe.active) setLoupeActive(false);
@@ -564,12 +566,15 @@ function showScreen(name, useTransition = true) {
   };
 
   const routeFocus = () => {
+    if (state.screen !== name) return;
     const target = name === "home" ? screenHome : name === "gallery" ? screenGallery : screenViewer;
     target.focus({ preventScroll: true });
   };
 
   if (useTransition && document.startViewTransition && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
     const vt = document.startViewTransition(applyDom);
+    // Resizing or rotating while navigating can skip the animation.
+    vt.ready.catch(() => {});
     vt.finished.catch(() => {}).finally(routeFocus);
   } else {
     applyDom();
@@ -1180,16 +1185,17 @@ function getRotatedDims() {
   return computeRotatedDims(w0, h0, state.rot);
 }
 
-  function sizeVideoToViewport(vid) {
+function sizeVideoToViewport(vid) {
   if (!vid || !state.naturalW || !state.naturalH) return;
-  const vw = (stage.clientWidth || window.innerWidth) - (state.cinemaMode ? 0 : 16);
-  const vh = (stage.clientHeight || window.innerHeight) - (state.cinemaMode ? 0 : 16);
+  const padding = state.cinemaMode ? 0 : 16;
+  const vw = Math.max(1, (stage.clientWidth || window.innerWidth) - padding);
+  const vh = Math.max(1, (stage.clientHeight || window.innerHeight) - padding);
   const rot90 = ((state.rot % 180) + 180) % 180 === 90;
   const nw = rot90 ? state.naturalH : state.naturalW;
   const nh = rot90 ? state.naturalW : state.naturalH;
   const s = Math.min(vw / nw, vh / nh, 1.5);
-  const bw = Math.max(120, Math.round(state.naturalW * s));
-  const bh = Math.max(120, Math.round(state.naturalH * s));
+  const bw = Math.max(1, Math.round(state.naturalW * s));
+  const bh = Math.max(1, Math.round(state.naturalH * s));
   vid.style.width = `${bw}px`;
   vid.style.height = `${bh}px`;
   state.baseW = bw;
@@ -1802,17 +1808,20 @@ async function renderViewer() {
   stopMotion();
   stopKenBurns();
   pauseActiveVideo();
+  mediaWrap.replaceChildren();
+  videoTools.classList.remove("show");
+  minimap.classList.remove("show");
+  ambientBg.classList.remove("on");
+  clearABLoop(true);
 
   if (!it) {
-    mediaWrap.replaceChildren();
+    viewerStatus.textContent = "No media loaded";
     vTitle.textContent = "No media loaded";
     vSub.textContent = "";
-    videoTools.classList.remove("show");
-    minimap.classList.remove("show");
-    ambientBg.classList.remove("on");
     return;
   }
 
+  viewerStatus.textContent = "Loading media…";
   state.rot = 0;
   state.flipX = false;
   state.naturalW = it.w || 0;
@@ -1828,22 +1837,25 @@ async function renderViewer() {
   const url = await getItemUrl(it);
   if (token !== state.viewerLoadToken) return;
   if (!url) {
-    ping("Could not read file");
+    viewerStatus.textContent = "Could not read this file.";
     return;
   }
 
-  mediaWrap.replaceChildren();
+  const showMediaError = (message) => {
+    if (token !== state.viewerLoadToken) return;
+    mediaWrap.replaceChildren();
+    videoTools.classList.remove("show");
+    minimap.classList.remove("show");
+    ambientBg.classList.remove("on");
+    viewerStatus.textContent = message;
+  };
 
   if (it.type === "video") {
     if (state.loupe.active) setLoupeActive(false);
-    ambientBg.classList.remove("on");
-    minimap.classList.remove("show");
-    videoTools.classList.add("show");
 
     const vid = document.createElement("video");
     vid.className = "stage-media";
     vid.style.visibility = "hidden";
-    vid.src = url;
     vid.controls = true;
     vid.playsInline = true;
     vid.loop = !state.slideOn && prefs.videoAuto;
@@ -1859,6 +1871,8 @@ async function renderViewer() {
       it.h = state.naturalH;
       fitToScreen(false);
       vid.style.visibility = "visible";
+      videoTools.classList.add("show");
+      viewerStatus.textContent = "";
       updateInfoPanel();
       if (prefs.videoAuto || state.slideOn) {
         vid.play().catch(() => {});
@@ -1866,6 +1880,9 @@ async function renderViewer() {
       syncVideoPlayIcon(vid);
     }, { once: true });
 
+    vid.addEventListener("error", () => {
+      showMediaError("This browser could not play the video. The format may be unsupported or the file may be damaged.");
+    }, { once: true });
     vid.addEventListener("play", () => syncVideoPlayIcon(vid));
     vid.addEventListener("pause", () => syncVideoPlayIcon(vid));
     vid.addEventListener("timeupdate", () => {
@@ -1880,15 +1897,12 @@ async function renderViewer() {
       if (state.slideOn) step(1);
     });
 
-    clearABLoop(true);
     mediaWrap.appendChild(vid);
+    vid.src = url;
     syncMuteIcon();
     syncVideoPlayIcon(vid);
     speedBtn.textContent = `${state.videoSpeed}×`;
   } else {
-    videoTools.classList.remove("show");
-    clearABLoop(true);
-
     const img = document.createElement("img");
     img.className = "stage-media";
     img.style.visibility = "hidden";
@@ -1898,12 +1912,20 @@ async function renderViewer() {
     img.loading = "eager";
     img.fetchPriority = "high";
 
-    img.onerror = async () => {
-      if (token !== state.viewerLoadToken || it.source !== "gdrive" || img.dataset.fbTried) return;
-      img.dataset.fbTried = "1";
-      const fb = await getItemUrl(it, { fullRes: true });
-      if (fb && token === state.viewerLoadToken) img.src = fb;
-    };
+    let triedOriginal = false;
+    img.addEventListener("error", async () => {
+      if (token !== state.viewerLoadToken) return;
+      if (!triedOriginal && it.source === "gdrive" && it.type === "image" && it.driveThumb && prefs.dataSaver) {
+        triedOriginal = true;
+        const originalUrl = await getItemUrl(it, { fullRes: true });
+        if (token !== state.viewerLoadToken) return;
+        if (originalUrl && originalUrl !== img.src) {
+          img.src = originalUrl;
+          return;
+        }
+      }
+      showMediaError("This browser could not display the image. The format may be unsupported or the file may be damaged.");
+    });
 
     const onReady = () => {
       if (token !== state.viewerLoadToken) return;
@@ -1915,9 +1937,11 @@ async function renderViewer() {
       it.h = state.naturalH;
       fitToScreen(false);
       img.style.visibility = "visible";
-      minimapImg.src = url;
+      viewerStatus.textContent = "";
+      const loadedUrl = img.currentSrc || img.src;
+      minimapImg.src = loadedUrl;
       if (prefs.ambient) {
-        ambientBg.style.backgroundImage = `url("${url}")`;
+        ambientBg.style.backgroundImage = `url("${loadedUrl}")`;
         ambientBg.classList.add("on");
       }
       analyzeImageColorsAndHash(it, img);
@@ -1927,10 +1951,8 @@ async function renderViewer() {
     };
 
     img.addEventListener("load", onReady, { once: true });
-    img.src = url;
-    if (img.complete && img.naturalWidth) onReady();
-
     mediaWrap.appendChild(img);
+    img.src = url;
   }
 
   preloadNeighbors();
