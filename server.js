@@ -213,7 +213,7 @@ async function handleThumbStream(req, res, relPath, maxW) {
   });
 }
 
-const server = http.createServer(async (req, res) => {
+export default async function handleRequest(req, res) {
   try {
     const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
     const pathname = decodeURIComponent(url.pathname);
@@ -428,7 +428,9 @@ const server = http.createServer(async (req, res) => {
     res.end("Server error");
     console.error(err);
   }
-});
+}
+
+const server = http.createServer(handleRequest);
 
 function cleanupAndExit() {
   shutdownThumbWorkers();
@@ -490,7 +492,7 @@ server.on("error", async (err) => {
   process.exit(1);
 });
 
-server.listen(activePort, HOST, () => {
+if (!process.env.VERCEL) server.listen(activePort, HOST, () => {
   printServerBanner(activePort);
 
   // Pre-warm media index & thumbnail workers in background for real libraries
