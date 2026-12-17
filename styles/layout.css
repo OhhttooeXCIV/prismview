@@ -20,7 +20,7 @@
 
 /* Fullscreen/Immersive Viewer takes over the whole viewport */
 .app.viewer-mode {
-  grid-template-rows: 0px 1fr 0px;
+  grid-template-rows: minmax(0, 1fr);
 }
 .app.viewer-mode .top,
 .app.viewer-mode .bottom {

@@ -80,20 +80,38 @@ describe("Full-Suite Mobile-Emulated E2E (390x844 Touch • 2,500-file library)"
   });
 
   it("loads 2,500 files on mobile with zero errors, fast clicks, working blocking loader, sound stop & custom sounds", async () => {
-    // 1. Seed 2,500 synthetic files (tiny valid 1x1 PNG/GIF/MP4 stubs across subfolders)
+    // 1. Seed 2,500 files, including a photo, an animated GIF, a playable WebM, and invalid video data.
     const tinyPng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=", "base64");
+    const tinyGif = Buffer.from(
+      "R0lGODlhEAAYAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQACgAAACwAAAAAEAAYAAAIIgABCBxIsKDBgwgT" +
+      "KlzIsKHDhxAjSpxIsaLFixgzatxoMCAAIfkEAQoAAQAsAAAAABAAGACBAAD/AAAAAAAAAAAACCIAAQgcSLCgwYMIEypcyLChw4cQ" +
+      "I0qcSLGixYsYM2rcaDAgADs=", "base64"
+    );
+    const tinyVideo = Buffer.from(
+      "GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAJJEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZU" +
+      "rmtTrIHWTbuMU6uEElTDZ1OsggEjTbuMU6uEHFO7a1OsggIz7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+      "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsCrXsYMPQkBNgIxM" +
+      "YXZmNjEuNy4xMDNXQYxMYXZmNjEuNy4xMDNEiYhAj0AAAAAAABZUrmvIrgEAAAAAAAA/14EBc8WIQSkL/g6JtqqcgQAitZyDdW5k" +
+      "iIEAhoVWX1ZQOIOBASPjg4QO5rKA4JCwgSC6gUCagQJVsIRVuYEBElTDZ/tzc59jwIBnyJlFo4dFTkNPREVSRIeMTGF2ZjYxLjcu" +
+      "MTAzc3PWY8CLY8WIQSkL/g6JtqpnyKFFo4dFTkNPREVSRIeUTGF2YzYxLjE5LjEwMSBsaWJ2cHhnyKFFo4hEVVJBVElPTkSHkzAw" +
+      "OjAwOjAxLjAwMDAwMDAwMAAfQ7Z1QIrngQCjwIEAAIBQAwCdASogAEAAAEcIhYWIhYSIAgICdaoD+AP6AgeEh3za5QD+/W7z/+OZ" +
+      "NzDE/45t//FhPA4oyP/xUQCjlYEA+gCxAQAFEKwAGAAYWC/0AAiUAKOVgQH0ALEBAAUQrAAYABhYL/QACJQAo5WBAu4AsQEABRCs" +
+      "ABgAGFgv9AAIlAAcU7trkbuPs4EAt4r3gQHxggGj8IED", "base64"
+    );
     const subA = path.join(tmpMedia, "Trip_2026");
     const subB = path.join(tmpMedia, "Studio_Clips");
     await fsp.mkdir(subA, { recursive: true });
     await fsp.mkdir(subB, { recursive: true });
 
     const writes = [];
-    for (let i = 0; i < 2450; i++) {
+    for (let i = 0; i < 2449; i++) {
       const dir = i % 2 === 0 ? subA : subB;
       writes.push(fsp.writeFile(path.join(dir, `photo_20261205_${String(i).padStart(5, "0")}.png`), tinyPng));
       if (writes.length >= 200) await Promise.all(writes.splice(0, writes.length));
     }
-    for (let i = 0; i < 50; i++) {
+    writes.push(fsp.writeFile(path.join(subA, "animation.gif"), tinyGif));
+    writes.push(fsp.writeFile(path.join(subB, "clip_00000.webm"), tinyVideo));
+    for (let i = 1; i < 50; i++) {
       writes.push(fsp.writeFile(path.join(subB, `clip_${String(i).padStart(3, "0")}.mp4`), Buffer.from("00000000")));
     }
     await Promise.all(writes);
@@ -355,6 +373,8 @@ describe("Full-Suite Mobile-Emulated E2E (390x844 Touch • 2,500-file library)"
     // 8. Exercise Viewer, Native Prompt Dialog, Groups, Analytics, Living Wall, Flow Triage, Privacy inert & Command Palette on mobile
     await evalJS(`document.querySelector('#mediaGrid .tile').click()`);
     await new Promise((r) => setTimeout(r, 250));
+    assert.equal(await evalJS(`document.getElementById('stage').clientHeight > 0`), true,
+      "Opening a gallery tile must give the immersive stage a visible layout row");
     await assertNoOverflow("viewer");
     await cdp.send("Emulation.setDeviceMetricsOverride", { width: 320, height: 740, deviceScaleFactor: 2, mobile: true });
     await new Promise((r) => setTimeout(r, 100));
@@ -384,6 +404,130 @@ describe("Full-Suite Mobile-Emulated E2E (390x844 Touch • 2,500-file library)"
     assert.equal(jumpCheck.opened, true, "Native prompt dialog should open");
     assert.equal(jumpCheck.closed, true, "Native prompt dialog should close on submit");
     assert.match(jumpCheck.sub, /^5 \/ 2,500/);
+
+    const waitForViewerMedia = async (selector) => {
+      const media = await evalJS(`(async () => {
+        for (let i = 0; i < 120; i++) {
+          const el = document.querySelector('#mediaWrap ' + ${JSON.stringify(selector)});
+          const stage = document.getElementById('stage').getBoundingClientRect();
+          if (el && getComputedStyle(el).visibility === 'visible') {
+            const r = el.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+            if (hit === el && r.width >= 1 && r.height >= 1 &&
+                r.left >= stage.left - 1 && r.right <= stage.right + 1 &&
+                r.top >= stage.top - 1 && r.bottom <= stage.bottom + 1) {
+              return {
+                width: el.naturalWidth || el.videoWidth,
+                height: el.naturalHeight || el.videoHeight,
+                aspectRatio: r.width / r.height
+              };
+            }
+          }
+          await new Promise(r => setTimeout(r, 25));
+        }
+        throw new Error('Media never became visible in the fitted stage: ' +
+          document.getElementById('viewerStatus').textContent);
+      })()`);
+      return media;
+    };
+    const openFixture = async (name) => {
+      await evalJS(`(async () => {
+        document.getElementById('backToGalleryBtn').click();
+        for (let i = 0; i < 40; i++) {
+          if (document.getElementById('screenGallery').classList.contains('active')) break;
+          await new Promise(r => setTimeout(r, 25));
+        }
+        const search = document.getElementById('searchInput');
+        search.value = ${JSON.stringify(name)};
+        search.dispatchEvent(new Event('input', { bubbles: true }));
+        for (let i = 0; i < 80; i++) {
+          const tile = [...document.querySelectorAll('#mediaGrid .tile')].find(
+            tile => tile.querySelector('.tile-caption').textContent === search.value
+          );
+          if (tile && !document.getElementById('busyOverlay').classList.contains('show')) {
+            tile.click();
+            return;
+          }
+          await new Promise(r => setTimeout(r, 25));
+        }
+        throw new Error('No gallery tile found for ' + search.value);
+      })()`);
+    };
+
+    assert.deepEqual(await waitForViewerMedia("img"), { width: 1, height: 1, aspectRatio: 1 });
+    await openFixture("animation.gif");
+    const gif = await waitForViewerMedia("img");
+    assert.equal(gif.width, 16);
+    assert.equal(gif.height, 24);
+    await openFixture("clip_001.mp4");
+    const videoError = await evalJS(`(async () => {
+      for (let i = 0; i < 120; i++) {
+        const status = document.getElementById('viewerStatus');
+        if (status.textContent.includes('could not play')) {
+          return { visible: !!status.getBoundingClientRect().height, staleMedia: !!document.querySelector('#mediaWrap .stage-media') };
+        }
+        await new Promise(r => setTimeout(r, 25));
+      }
+      throw new Error('Failed video never reported a playback error');
+    })()`);
+    assert.deepEqual(videoError, { visible: true, staleMedia: false });
+
+    await openFixture("clip_00000.webm");
+    const viewports = [
+      { width: 320, height: 740, mobile: true },
+      { width: 844, height: 390, mobile: true },
+      { width: 1440, height: 900, mobile: false }
+    ];
+    for (const viewport of viewports) {
+      await cdp.send("Emulation.setDeviceMetricsOverride", { ...viewport, deviceScaleFactor: 2 });
+      await new Promise((r) => setTimeout(r, 120));
+      const video = await waitForViewerMedia("video");
+      assert.equal(video.width, 32);
+      assert.equal(video.height, 64);
+      assert.ok(Math.abs(video.aspectRatio - 0.5) < 0.02, "Portrait video must keep its aspect ratio");
+      await assertNoOverflow(`video_${viewport.width}x${viewport.height}`);
+      if (viewport.mobile) {
+        assert.equal(await evalJS(`(() => {
+          const stage = document.getElementById('stage').getBoundingClientRect();
+          const top = document.getElementById('vTop').getBoundingClientRect();
+          const bottom = document.getElementById('vBottom').getBoundingClientRect();
+          return stage.top >= top.bottom - 1 && stage.bottom <= bottom.top + 1;
+        })()`), true, "Viewer controls must stay outside the fitted media stage on compact screens");
+      }
+    }
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: 390, height: 844, deviceScaleFactor: 3, mobile: true
+    });
+    await new Promise((r) => setTimeout(r, 120));
+    const playPoint = await evalJS(`(() => {
+      const button = document.getElementById('vidPlayBtn');
+      document.querySelector('#mediaWrap video').pause();
+      button.scrollIntoView({ inline: 'center', block: 'nearest' });
+      const r = button.getBoundingClientRect();
+      const x = r.x + r.width / 2, y = r.y + r.height / 2;
+      if (!button.contains(document.elementFromPoint(x, y))) throw new Error('Video Play is obscured');
+      return { x, y };
+    })()`);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [playPoint] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    assert.equal(await evalJS(`(async () => {
+      const video = document.querySelector('#mediaWrap video');
+      const start = video.currentTime;
+      for (let i = 0; i < 40; i++) {
+        if (!video.paused && Math.abs(video.currentTime - start) > 0.05) return true;
+        await new Promise(r => setTimeout(r, 25));
+      }
+      return false;
+    })()`), true, "Touching Play must advance the video");
+
+    await evalJS(`(async () => {
+      document.getElementById('backToGalleryBtn').click();
+      for (let i = 0; i < 40; i++) {
+        if (document.getElementById('screenGallery').classList.contains('active')) break;
+        await new Promise(r => setTimeout(r, 25));
+      }
+      document.getElementById('searchClear').click();
+    })()`);
 
     await evalJS(`document.getElementById('analyticsBtnTop').click()`);
     await assertNoOverflow("analytics");
