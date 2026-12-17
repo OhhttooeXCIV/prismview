@@ -420,6 +420,26 @@
   gap: 12px;
 }
 .side-panel.show { display: flex; }
+.side-panel:popover-open {
+  position: fixed;
+  bottom: auto;
+  left: auto;
+  margin: 0;
+  color: inherit;
+  display: flex;
+}
+
+@supports (top: anchor(--viewer-toolbar bottom)) {
+  .v-top { anchor-name: --viewer-toolbar; }
+  .v-bottom { anchor-name: --viewer-dock; }
+  .side-panel:popover-open {
+    top: calc(anchor(--viewer-toolbar bottom, 64px) + 8px);
+  }
+}
+
+/* Custom blocking overlays live outside the viewer and do not use the top layer. */
+#appRoot[inert] :is(.side-panel, .twins-rail),
+.viewer:has(.compare-view.show) :is(.side-panel, .twins-rail) { visibility: hidden; }
 .panel-head {
   display: flex;
   align-items: center;
@@ -1139,6 +1159,7 @@ dialog.dup-dialog {
     width: auto;
     max-height: calc(100% - 210px);
   }
+  .side-panel:popover-open { left: 8px; }
   .minimap {
     top: calc(104px + env(safe-area-inset-top));
     right: 10px;
