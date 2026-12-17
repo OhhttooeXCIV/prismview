@@ -21,6 +21,16 @@ describe("architecture, DOM integrity & security audit", () => {
     assert.equal(/javascript:/i.test(html), false, "Found javascript: URI in index.html");
   });
 
+  it("keeps blocking browser dialogs out of frontend scripts", () => {
+    const srcDir = path.join(ROOT, "src");
+    const blockingDialog = /\b(?:window|globalThis|self)\s*(?:\.\s*(?:prompt|confirm|alert)\b|\[\s*["'](?:prompt|confirm|alert)["']\s*\])\s*\(|(?<![\w$.])(?:prompt|confirm|alert)\s*\(/;
+    for (const file of fs.readdirSync(srcDir, { recursive: true })) {
+      if (!/\.[cm]?js$/.test(file)) continue;
+      const source = fs.readFileSync(path.join(srcDir, file), "utf8");
+      assert.equal(blockingDialog.test(source), false, `Use nativeDialogs in src/${file}`);
+    }
+  });
+
   it("resolves all stylesheet links and ES module entrypoints on disk", () => {
     const cssLinks = [...html.matchAll(/<link[^>]+href="(\.\/[^"]+\.css)"/g)].map((m) => m[1]);
     const jsLinks = [...html.matchAll(/<script[^>]+src="(\.\/[^"]+\.js)"/g)].map((m) => m[1]);
@@ -57,5 +67,21 @@ describe("architecture, DOM integrity & security audit", () => {
     assert.match(gi, /^media\/$/m);
     assert.match(gi, /^\*\.jpg$/m);
     assert.match(gi, /^\*\.mp4$/m);
+  });
+
+  it("ignores private media and environment files and keeps them out of Git", () => {
+    for (const file of ["media/ci-probe", ".env", ".env.local"]) {
+      const match = execFileSync("git", ["check-ignore", "--no-index", "-v", "--", file], {
+        cwd: ROOT,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      assert.match(match, /^\.gitignore:\d+:[^!]/, `Expected .gitignore to exclude ${file}`);
+    }
+
+    const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8" });
+    const privatePaths = /(?:^|\/)(?:media\/|\.env(?:$|\.(?!example$)))/;
+    assert.equal(tracked.split("\0").some(file => privatePaths.test(file)), false,
+      "Git tracks private media or an environment file");
   });
 });
