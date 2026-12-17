@@ -65,7 +65,6 @@ describe("Full-Suite Mobile-Emulated E2E (390x844 Touch • 2,500-file library)"
   const tmpMedia = fs.mkdtempSync(path.join(os.tmpdir(), "pv-e2e-media-"));
   const tmpProfile = fs.mkdtempSync(path.join(os.tmpdir(), "pv-e2e-chrome-"));
   const serverPort = 35500 + Math.floor(Math.random() * 1000);
-  const cdpPort = 9400 + Math.floor(Math.random() * 400);
   let serverProc = null;
   let browserProc = null;
   let cdp = null;
@@ -138,15 +137,24 @@ describe("Full-Suite Mobile-Emulated E2E (390x844 Touch • 2,500-file library)"
       "--no-first-run",
       "--no-default-browser-check",
       "--autoplay-policy=no-user-gesture-required",
-      `--remote-debugging-port=${cdpPort}`,
+      "--remote-debugging-port=0",
       `--user-data-dir=${tmpProfile}`,
       "about:blank"
-    ], { stdio: "ignore" });
+    ], { stdio: ["ignore", "ignore", "pipe"] });
+    let startupError;
+    let browserStderr = "";
+    browserProc.on("error", error => { startupError = error; });
+    browserProc.stderr.setEncoding("utf8").on("data", chunk => {
+      browserStderr = (browserStderr + chunk).slice(-4000);
+    });
 
     let wsUrl = null;
-    for (let i = 0; i < 40; i++) {
+    const debugPortFile = path.join(tmpProfile, "DevToolsActivePort");
+    const deadline = Date.now() + 20000;
+    while (Date.now() < deadline && !startupError && browserProc.exitCode === null && browserProc.signalCode === null) {
       try {
-        const r = await fetch(`http://127.0.0.1:${cdpPort}/json/list`);
+        const [port] = (await fsp.readFile(debugPortFile, "utf8")).split(/\r?\n/);
+        const r = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(1000) });
         if (r.ok) {
           const tabs = await r.json();
           const page = tabs.find((t) => t.type === "page");
@@ -155,7 +163,7 @@ describe("Full-Suite Mobile-Emulated E2E (390x844 Touch • 2,500-file library)"
       } catch {}
       await new Promise((r) => setTimeout(r, 200));
     }
-    assert.ok(wsUrl, "Chromium CDP should be reachable");
+    assert.ok(wsUrl, `Chromium CDP should be reachable (exit ${browserProc.exitCode}, signal ${browserProc.signalCode})\n${startupError ?? browserStderr}`);
 
     cdp = await connectCDP(wsUrl);
     await cdp.send("Page.enable");
