@@ -6,13 +6,39 @@ on:
   pull_request:
     branches: [main, dev]
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - name: Run PrismView test & security suite
         run: npm test
+      - name: Enforce Modern Web Guidance legacy scan
+        shell: bash
+        timeout-minutes: 3
+        env:
+          DISABLE_TELEMETRY: "1"
+        run: |
+          report="${RUNNER_TEMP}/prismview-legacy-scan.json"
+          npx -y modern-web-guidance@latest legacy-scan index.html styles src --json > "$report"
+          node --input-type=module - "$report" <<'NODE'
+          import { readFileSync } from 'node:fs';
+
+          const report = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+          if (!Number.isInteger(report?.totalFindings) || report.totalFindings < 0) {
+            throw new Error('Legacy scan did not return a valid totalFindings count.');
+          }
+          if (report.totalFindings > 0) {
+            console.error(JSON.stringify(report, null, 2));
+            throw new Error(`Legacy scan found ${report.totalFindings} finding(s).`);
+          }
+          console.log('Legacy scan passed with zero findings.');
+          NODE
