@@ -388,7 +388,7 @@
             <button class="btn icon sm" id="favBtn" type="button" title="Favorite (L)" aria-label="Toggle favorite">
               <svg class="ic sm" id="favIcon" viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
             </button>
-            <button class="btn icon sm" id="twinsBtn" type="button" title="Visual Twin Radar — More Like This (E)" aria-label="Find visually similar images">
+            <button class="btn icon sm" id="twinsBtn" type="button" title="Visual Twin Radar — More Like This (E)" aria-label="Find visually similar images" aria-controls="twinsRail" aria-expanded="false">
               <svg class="ic sm" viewBox="0 0 24 24"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"/></svg>
             </button>
             <button class="btn icon sm" id="compareBtn" type="button" title="Pin &amp; Side-by-Side Compare (C)" aria-label="Compare side by side">
@@ -397,10 +397,10 @@
             <button class="btn icon sm" id="randomViewerBtn" type="button" title="Random item (X)" aria-label="Random item">
               <svg class="ic sm" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.2" fill="currentColor"/></svg>
             </button>
-            <button class="btn icon sm" id="adjustBtn" type="button" title="Image Adjustments (A)" aria-label="Image adjustments">
+            <button class="btn icon sm" id="adjustBtn" type="button" title="Image Adjustments (A)" aria-label="Image adjustments" aria-controls="adjustPanel" aria-expanded="false">
               <svg class="ic sm" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
             </button>
-            <button class="btn icon sm" id="infoBtn" type="button" title="File Info &amp; Curation (I)" aria-label="File info">
+            <button class="btn icon sm" id="infoBtn" type="button" title="File Info &amp; Curation (I)" aria-label="File info" aria-controls="infoPanel" aria-expanded="false">
               <svg class="ic sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
             </button>
             <button class="btn icon sm danger" id="deleteViewerBtn" type="button" title="Delete / Soft-Hide (Del)" aria-label="Delete item">
@@ -416,7 +416,7 @@
         </div>
 
         <!-- Info & Curation Side Panel -->
-        <aside class="side-panel" id="infoPanel" aria-label="File Details &amp; Curation">
+        <aside class="side-panel" id="infoPanel" aria-label="File Details &amp; Curation" popover="manual">
           <div class="panel-head">
             <h3>Details &amp; Curation</h3>
             <button class="btn icon sm ghost" id="closeInfoPanel" type="button" aria-label="Close">×</button>
@@ -483,7 +483,7 @@
         </aside>
 
         <!-- Image Adjustments & Crop Studio Side Panel -->
-        <aside class="side-panel" id="adjustPanel" aria-label="Image Adjustments &amp; Crop">
+        <aside class="side-panel" id="adjustPanel" aria-label="Image Adjustments &amp; Crop" popover="manual">
           <div class="panel-head">
             <h3>Studio Adjustments &amp; Crop</h3>
             <button class="btn icon sm ghost" id="closeAdjustPanel" type="button" aria-label="Close">×</button>
@@ -548,7 +548,7 @@
         </aside>
 
         <!-- Visual Twin Radar Floating Rail -->
-        <div class="twins-rail" id="twinsRail" aria-label="Visually similar images">
+        <div class="twins-rail" id="twinsRail" role="region" aria-label="Visually similar images" popover="manual">
           <div class="twins-head">
             <strong id="twinsTitle">✨ Visual Twin Radar</strong>
             <div style="display:flex;align-items:center;gap:6px;">

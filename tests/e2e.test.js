@@ -463,6 +463,42 @@ describe("Full-Suite Mobile-Emulated E2E (390x844 Touch • 2,500-file library)"
     };
 
     assert.deepEqual(await waitForViewerMedia("img"), { width: 1, height: 1, aspectRatio: 1 });
+    for (const width of [390, 1280]) {
+      const mobile = width === 390;
+      await cdp.send("Emulation.setDeviceMetricsOverride", {
+        width, height: mobile ? 844 : 800, deviceScaleFactor: mobile ? 3 : 1, mobile,
+      });
+      const geometry = await evalJS(`(() => {
+        const byId = id => document.getElementById(id);
+        const rect = id => byId(id).getBoundingClientRect();
+        const insideViewport = id => {
+          const r = rect(id);
+          return r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= innerWidth
+            && r.top >= 0 && r.bottom <= innerHeight;
+        };
+        byId('infoBtn').click();
+        const infoOpen = byId('infoPanel').matches(':popover-open') && insideViewport('infoPanel');
+        const infoBelowToolbar = Math.abs(rect('infoPanel').top - rect('vTop').bottom - 8) < 1;
+        byId('adjustBtn').click();
+        const switched = byId('adjustPanel').matches(':popover-open') && insideViewport('adjustPanel')
+          && byId('infoBtn').getAttribute('aria-expanded') === 'false'
+          && !byId('infoPanel').matches(':popover-open');
+        byId('closeAdjustPanel').focus();
+        byId('closeAdjustPanel').click();
+        const restoredFocus = document.activeElement === byId('adjustBtn')
+          && byId('adjustBtn').getAttribute('aria-expanded') === 'false';
+        byId('twinsBtn').click();
+        const twinsOpen = byId('twinsRail').matches(':popover-open') && insideViewport('twinsRail');
+        const twinsAboveDock = Math.abs(rect('vBottom').top - rect('twinsRail').bottom - 8) < 1;
+        byId('closeTwinsBtn').click();
+        return { infoOpen, infoBelowToolbar, switched, restoredFocus, twinsOpen, twinsAboveDock };
+      })()`);
+      assert.deepEqual(geometry, {
+        infoOpen: true, infoBelowToolbar: true, switched: true, restoredFocus: true,
+        twinsOpen: true, twinsAboveDock: true,
+      }, `Viewer popovers at ${width}px`);
+    }
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
     await openFixture("animation.gif");
     const gif = await waitForViewerMedia("img");
     assert.equal(gif.width, 16);
