@@ -697,26 +697,38 @@ function buildGroups() {
 function updateFilterCounts() {
   const group = state.groups.find((g) => g.key === state.activeGroupKey);
   const pool = group ? group.indices : [];
-  let visibleTotal = 0, img = 0, gif = 0, vid = 0, fav = 0, rated = 0, hidden = 0;
-  for (let i = 0; i < pool.length; i++) {
-    const it = state.items[pool[i]];
-    if (!it || it.deleted) continue;
-    const cur = peekCur(it.relPath);
-    if (cur.hidden) { hidden++; continue; }
-    visibleTotal++;
-    if (it.type === "video") vid++;
-    else if (it.type === "gif") gif++;
-    else img++;
-    if (favorites.has(it.relPath)) fav++;
-    if (cur.rating > 0) rated++;
+  const counts = emptyCounts();
+  for (const idx of pool) {
+    const it = state.items[idx];
+    if (it && !it.deleted) countItem(counts, it, peekCur(it.relPath));
   }
-  $("cntAll").textContent = visibleTotal.toLocaleString();
-  $("cntImg").textContent = img.toLocaleString();
-  $("cntGif").textContent = gif.toLocaleString();
-  $("cntVid").textContent = vid.toLocaleString();
-  $("cntFav").textContent = fav.toLocaleString();
-  $("cntRated").textContent = rated.toLocaleString();
-  $("cntHidden").textContent = hidden.toLocaleString();
+  displayCounts(counts);
+}
+
+function emptyCounts() {
+  return { visibleTotal: 0, img: 0, gif: 0, vid: 0, fav: 0, rated: 0, hidden: 0 };
+}
+
+function countItem(counts, it, cur) {
+  if (cur.hidden) { counts.hidden++; return false; }
+  counts.visibleTotal++;
+  if (it.type === "video") counts.vid++;
+  else if (it.type === "gif") counts.gif++;
+  else counts.img++;
+  if (cur.rating > 0) counts.rated++;
+  const favorite = favorites.has(it.relPath);
+  if (favorite) counts.fav++;
+  return favorite;
+}
+
+function displayCounts(counts) {
+  $("cntAll").textContent = counts.visibleTotal.toLocaleString();
+  $("cntImg").textContent = counts.img.toLocaleString();
+  $("cntGif").textContent = counts.gif.toLocaleString();
+  $("cntVid").textContent = counts.vid.toLocaleString();
+  $("cntFav").textContent = counts.fav.toLocaleString();
+  $("cntRated").textContent = counts.rated.toLocaleString();
+  $("cntHidden").textContent = counts.hidden.toLocaleString();
 }
 
 function rebuildActiveList(preserveCurrentItem = false) {
@@ -728,12 +740,17 @@ function rebuildActiveList(preserveCurrentItem = false) {
   const rf = state.ratingFilter;
   const tf = state.tagFilter;
 
+  // Count the whole group before filtering, using the same metadata read.
+  const counts = emptyCounts();
+  const byType = state.sortMode === "type" ? { video: [], gif: [], image: [] } : null;
+  const ratings = state.sortMode === "rating-desc" ? new Float64Array(state.items.length) : null;
   const out = [];
   for (let i = 0; i < pool.length; i++) {
     const idx = pool[i];
     const it = state.items[idx];
     if (!it || it.deleted) continue;
     const cur = peekCur(it.relPath);
+    const favorite = countItem(counts, it, cur);
     if (f === "hidden") {
       if (!cur.hidden) continue;
     } else {
@@ -741,7 +758,7 @@ function rebuildActiveList(preserveCurrentItem = false) {
       if (f === "image" && it.type !== "image") continue;
       if (f === "gif" && it.type !== "gif") continue;
       if (f === "video" && it.type !== "video") continue;
-      if (f === "fav" && !favorites.has(it.relPath)) continue;
+      if (f === "fav" && !favorite) continue;
       if (f === "rated" && cur.rating <= 0) continue;
     }
     if (rf === -1 && cur.rating !== 0) continue;
@@ -754,10 +771,12 @@ function rebuildActiveList(preserveCurrentItem = false) {
     if (state.dateFilter && it.ym !== state.dateFilter) continue;
     if (q) {
       const hitName = it.lower.includes(q);
-      const hitTag = cur.tags.length > 0 && cur.tags.some((t) => t.toLowerCase().includes(q));
-      const hitNote = cur.note && cur.note.toLowerCase().includes(q);
+      const hitTag = !hitName && cur.tags.length > 0 && cur.tags.some((t) => t.toLowerCase().includes(q));
+      const hitNote = !hitName && !hitTag && cur.note && cur.note.toLowerCase().includes(q);
       if (!hitName && !hitTag && !hitNote) continue;
     }
+    if (byType) { byType[it.type].push(idx); continue; }
+    if (ratings) ratings[idx] = cur.rating;
     out.push(idx);
   }
 
@@ -778,15 +797,15 @@ function rebuildActiveList(preserveCurrentItem = false) {
     else out.sort((a, b) => b - a);
   } else if (state.sortMode === "rating-desc") {
     out.sort((a, b) => {
-      const d = peekCur(state.items[b].relPath).rating - peekCur(state.items[a].relPath).rating;
+      const d = ratings[b] - ratings[a];
       return d !== 0 ? d : a - b;
     });
-  } else if (state.sortMode === "type") {
-    const rank = { video: 0, gif: 1, image: 2 };
-    out.sort((a, b) => {
-      const d = rank[state.items[a].type] - rank[state.items[b].type];
-      return d !== 0 ? d : a - b;
-    });
+  } else if (byType) {
+    // Smart playlists may arrive out of order. Preserve the ascending id tie-break.
+    for (const bucket of [byType.video, byType.gif, byType.image]) {
+      bucket.sort((a, b) => a - b);
+      for (const id of bucket) out.push(id);
+    }
   } else if (state.sortMode === "shuffle") {
     for (let i = out.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -813,7 +832,7 @@ function rebuildActiveList(preserveCurrentItem = false) {
 
   filmstripWindowStart = -1;
   activeGroupLabel.textContent = group ? group.label : "All Media";
-  updateFilterCounts();
+  displayCounts(counts);
   resetAndRenderGallery();
 }
 

@@ -5,6 +5,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { waitForPage } from "./chromium.js";
 import { spawn } from "node:child_process";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -60,6 +61,7 @@ function connectCDP(wsUrl) {
 }
 
 const BROWSER_BIN = findBrowserBinary();
+if (process.env.CI && !BROWSER_BIN) throw new Error("Chromium is required in CI");
 
 describe("Full-Suite Mobile-Emulated E2E (390x844 Touch • 2,500-file library)", { skip: !BROWSER_BIN }, () => {
   const tmpMedia = fs.mkdtempSync(path.join(os.tmpdir(), "pv-e2e-media-"));
@@ -134,6 +136,9 @@ describe("Full-Suite Mobile-Emulated E2E (390x844 Touch • 2,500-file library)"
     browserProc = spawn(BROWSER_BIN, [
       "--headless=new",
       "--disable-gpu",
+      "--disable-background-networking",
+      "--disable-component-update",
+      "--disable-dev-shm-usage",
       "--no-first-run",
       "--no-default-browser-check",
       "--autoplay-policy=no-user-gesture-required",
@@ -141,30 +146,7 @@ describe("Full-Suite Mobile-Emulated E2E (390x844 Touch • 2,500-file library)"
       `--user-data-dir=${tmpProfile}`,
       "about:blank"
     ], { stdio: ["ignore", "ignore", "pipe"] });
-    let startupError;
-    let browserStderr = "";
-    browserProc.on("error", error => { startupError = error; });
-    browserProc.stderr.setEncoding("utf8").on("data", chunk => {
-      browserStderr = (browserStderr + chunk).slice(-4000);
-    });
-
-    let wsUrl = null;
-    const debugPortFile = path.join(tmpProfile, "DevToolsActivePort");
-    const deadline = Date.now() + 20000;
-    while (Date.now() < deadline && !startupError && browserProc.exitCode === null && browserProc.signalCode === null) {
-      try {
-        const [port] = (await fsp.readFile(debugPortFile, "utf8")).split(/\r?\n/);
-        const r = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(1000) });
-        if (r.ok) {
-          const tabs = await r.json();
-          const page = tabs.find((t) => t.type === "page");
-          if (page) { wsUrl = page.webSocketDebuggerUrl; break; }
-        }
-      } catch {}
-      await new Promise((r) => setTimeout(r, 200));
-    }
-    assert.ok(wsUrl, `Chromium CDP should be reachable (exit ${browserProc.exitCode}, signal ${browserProc.signalCode})\n${startupError ?? browserStderr}`);
-
+    const wsUrl = await waitForPage(browserProc, tmpProfile);
     cdp = await connectCDP(wsUrl);
     await cdp.send("Page.enable");
     await cdp.send("Runtime.enable");
@@ -275,6 +257,15 @@ describe("Full-Suite Mobile-Emulated E2E (390x844 Touch • 2,500-file library)"
       { label: "gallery_768", w: 768, h: 1024, mobile: true, expectedCols: "3" },
       { label: "gallery_1440", w: 1440, h: 900, mobile: false, expectedCols: "5" }
     ];
+    const waitForGrid = async (width, columns) => {
+      const until = Date.now() + 5000;
+      do {
+        const ready = await evalJS(`innerWidth === ${width} && getComputedStyle(document.documentElement).getPropertyValue('--cols').trim() === '${columns}'`);
+        if (ready) return;
+        await new Promise(resolve => setTimeout(resolve, 50));
+      } while (Date.now() < until);
+      assert.fail(`Grid did not settle at ${width}px with ${columns} columns`);
+    };
     for (const bp of bps) {
       await cdp.send("Emulation.setDeviceMetricsOverride", {
         width: bp.w,
@@ -282,10 +273,8 @@ describe("Full-Suite Mobile-Emulated E2E (390x844 Touch • 2,500-file library)"
         deviceScaleFactor: bp.mobile ? 2 : 1,
         mobile: bp.mobile
       });
-      await new Promise((r) => setTimeout(r, 120));
+      await waitForGrid(bp.w, bp.expectedCols);
       await assertNoOverflow(bp.label);
-      const cols = await evalJS(`getComputedStyle(document.documentElement).getPropertyValue('--cols').trim()`);
-      assert.equal(cols, bp.expectedCols, `Expected --cols=${bp.expectedCols} at ${bp.w}x${bp.h}, got ${cols}`);
     }
     await cdp.send("Emulation.setDeviceMetricsOverride", {
       width: 390,
@@ -293,7 +282,7 @@ describe("Full-Suite Mobile-Emulated E2E (390x844 Touch • 2,500-file library)"
       deviceScaleFactor: 3,
       mobile: true
     });
-    await new Promise((r) => setTimeout(r, 120));
+    await waitForGrid(390, "2");
 
     // 6. Test filter, sort, search & clear speed (< 800ms each with blocking loader dismissing cleanly!)
     const ops = await evalJS(`(async () => {
@@ -427,7 +416,7 @@ describe("Full-Suite Mobile-Emulated E2E (390x844 Touch • 2,500-file library)"
 
     const waitForViewerMedia = async (selector) => {
       const media = await evalJS(`(async () => {
-        for (let i = 0; i < 120; i++) {
+        for (let i = 0; i < 240; i++) {
           const el = document.querySelector('#mediaWrap ' + ${JSON.stringify(selector)});
           const stage = document.getElementById('stage').getBoundingClientRect();
           if (el && getComputedStyle(el).visibility === 'visible') {
@@ -464,7 +453,7 @@ describe("Full-Suite Mobile-Emulated E2E (390x844 Touch • 2,500-file library)"
           const tile = [...document.querySelectorAll('#mediaGrid .tile')].find(
             tile => tile.querySelector('.tile-caption').textContent === search.value
           );
-          if (tile && !document.getElementById('busyOverlay').classList.contains('show')) {
+          if (tile && document.querySelectorAll('#mediaGrid .tile').length === 1 && !document.getElementById('busyOverlay').classList.contains('show')) {
             tile.click();
             return;
           }

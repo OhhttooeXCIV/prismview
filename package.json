@@ -6,7 +6,8 @@
   "private": true,
   "scripts": {
     "test": "node --test tests/*.test.js",
-    "start": "node server.js"
+    "start": "node server.js",
+    "vercel-build": "node scripts/build.mjs"
   },
   "engines": {
     "node": ">=20.0.0"
