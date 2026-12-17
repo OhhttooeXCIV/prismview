@@ -9,9 +9,19 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: prismview-ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  test:
+  suite:
     runs-on: ubuntu-latest
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        gate: [security-and-unit, mobile-browser, legacy-scan]
+    name: ${{ matrix.gate }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -19,26 +29,32 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
-      - name: Run PrismView test & security suite
-        run: npm test
+          package-manager-cache: false
+      - name: Unit, security and release policy tests
+        if: matrix.gate == 'security-and-unit'
+        run: |
+          files=()
+          for file in tests/*.test.js; do
+            if [[ "$file" != tests/e2e.test.js ]]; then files+=("$file"); fi
+          done
+          node --test "${files[@]}"
+      - name: Mobile Chromium integration
+        if: matrix.gate == 'mobile-browser'
+        run: node --test --test-timeout=180000 tests/e2e.test.js
       - name: Enforce Modern Web Guidance legacy scan
-        shell: bash
+        if: matrix.gate == 'legacy-scan'
         timeout-minutes: 3
         env:
           DISABLE_TELEMETRY: "1"
         run: |
           report="${RUNNER_TEMP}/prismview-legacy-scan.json"
-          npx -y modern-web-guidance@latest legacy-scan index.html styles src --json > "$report"
+          npx -y modern-web-guidance@1.0.5 legacy-scan index.html styles src --json > "$report"
           node --input-type=module - "$report" <<'NODE'
           import { readFileSync } from 'node:fs';
-
           const report = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-          if (!Number.isInteger(report?.totalFindings) || report.totalFindings < 0) {
-            throw new Error('Legacy scan did not return a valid totalFindings count.');
-          }
-          if (report.totalFindings > 0) {
+          if (report.totalFindings !== 0) {
             console.error(JSON.stringify(report, null, 2));
-            throw new Error(`Legacy scan found ${report.totalFindings} finding(s).`);
+            throw new Error('Expected zero legacy findings');
           }
           console.log('Legacy scan passed with zero findings.');
           NODE

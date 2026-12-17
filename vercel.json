@@ -1,14 +1,29 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "builds": [
-    { "src": "index.html", "use": "@vercel/static" },
-    { "src": "styles/*.css", "use": "@vercel/static" },
-    { "src": "src/*.js", "use": "@vercel/static" },
-    { "src": "server.js", "use": "@vercel/node" }
+    {
+      "src": "package.json",
+      "use": "@vercel/static-build",
+      "config": {
+        "distDir": "dist"
+      }
+    },
+    {
+      "src": "server.js",
+      "use": "@vercel/node"
+    }
   ],
   "routes": [
-    { "src": "^/$", "dest": "/index.html" },
-    { "handle": "filesystem" },
-    { "src": "^/(api/.*|favicon\\.ico)$", "dest": "/server.js" }
+    {
+      "src": "^/$",
+      "dest": "/index.html"
+    },
+    {
+      "handle": "filesystem"
+    },
+    {
+      "src": "^/(api/.*|favicon\\.ico)$",
+      "dest": "/server.js"
+    }
   ]
 }
