@@ -133,9 +133,38 @@ const speedBtn = $("speedBtn");
 const favBtn = $("favBtn");
 const favIcon = $("favIcon");
 
-const infoPanel = $("infoPanel");
+function viewerPopover(element, trigger, highlight = false) {
+  const native = typeof element.showPopover === "function";
+  function syncTrigger(visible) {
+    trigger.setAttribute("aria-expanded", String(visible));
+    if (highlight) trigger.classList.toggle("active", visible);
+  }
+  if (native) {
+    element.addEventListener("toggle", () => syncTrigger(element.matches(":popover-open")));
+  }
+  return {
+    get open() {
+      return native ? element.matches(":popover-open") : element.classList.contains("show");
+    },
+    set open(visible) {
+      if (this.open === visible) return;
+      const restoreFocus = !visible && element.contains(document.activeElement);
+      if (native) {
+        if (visible) element.showPopover({ source: trigger });
+        else element.hidePopover();
+      } else {
+        element.classList.toggle("show", visible);
+      }
+      syncTrigger(visible);
+      if (restoreFocus) trigger.focus({ preventScroll: true });
+    },
+  };
+}
+
+const infoPanel = viewerPopover($("infoPanel"), $("infoBtn"));
 const infoList = $("infoList");
-const adjustPanel = $("adjustPanel");
+const adjustPanel = viewerPopover($("adjustPanel"), $("adjustBtn"));
+const twinsRail = viewerPopover($("twinsRail"), $("twinsBtn"), true);
 
 const groupsDialog = $("groupsDialog");
 const settingsDialog = $("settingsDialog");
@@ -541,8 +570,9 @@ function showScreen(name, useTransition = true) {
       pauseActiveVideo();
       stopSlideshow();
       if (state.loupe.active) setLoupeActive(false);
-      $("twinsRail").classList.remove("show");
-      $("twinsBtn").classList.remove("active");
+      infoPanel.open = false;
+      adjustPanel.open = false;
+      twinsRail.open = false;
       if (state.crop.active) setCropActive(false);
     }
     state.screen = name;
@@ -1730,9 +1760,9 @@ function handleStageTap(cx, cy) {
   clearTimeout(tapTimer);
   tapTimer = setTimeout(() => {
     tapTimer = null;
-    if (infoPanel.classList.contains("show") || adjustPanel.classList.contains("show")) {
-      infoPanel.classList.remove("show");
-      adjustPanel.classList.remove("show");
+    if (infoPanel.open || adjustPanel.open) {
+      infoPanel.open = false;
+      adjustPanel.open = false;
       return;
     }
     setCinemaMode(!state.cinemaMode);
@@ -1760,8 +1790,8 @@ function setCinemaMode(on) {
   state.cinemaMode = on;
   viewer.classList.toggle("cinema", on);
   if (on) {
-    infoPanel.classList.remove("show");
-    adjustPanel.classList.remove("show");
+    infoPanel.open = false;
+    adjustPanel.open = false;
   }
   updateMinimap();
 }
@@ -1958,7 +1988,7 @@ async function renderViewer() {
   preloadNeighbors();
   saveSessionDebounced();
   if (state.crop.active) setCropActive(false);
-  if ($("twinsRail").classList.contains("show")) refreshVisualTwins();
+  if (twinsRail.open) refreshVisualTwins();
   if (state.slideOn) restartSlideCountdown();
 }
 
@@ -2159,7 +2189,7 @@ function toggleSlideshow() {
 
 // ---------- Info Panel & Adjustments ----------
 async function updateInfoPanel() {
-  if (!infoPanel.classList.contains("show")) return;
+  if (!infoPanel.open) return;
   const it = currentItem();
   if (!it) return;
 
@@ -2828,17 +2858,17 @@ speedBtn.addEventListener("click", () => {
 
 // Info & Adjust panels
 $("infoBtn").addEventListener("click", () => {
-  adjustPanel.classList.remove("show");
-  infoPanel.classList.toggle("show");
-  if (infoPanel.classList.contains("show")) updateInfoPanel();
+  adjustPanel.open = false;
+  infoPanel.open = !infoPanel.open;
+  if (infoPanel.open) updateInfoPanel();
 });
-$("closeInfoPanel").addEventListener("click", () => infoPanel.classList.remove("show"));
+$("closeInfoPanel").addEventListener("click", () => { infoPanel.open = false; });
 
 $("adjustBtn").addEventListener("click", () => {
-  infoPanel.classList.remove("show");
-  adjustPanel.classList.toggle("show");
+  infoPanel.open = false;
+  adjustPanel.open = !adjustPanel.open;
 });
-$("closeAdjustPanel").addEventListener("click", () => adjustPanel.classList.remove("show"));
+$("closeAdjustPanel").addEventListener("click", () => { adjustPanel.open = false; });
 
 for (const [id, key] of [
   ["rngBright", "bright"],
@@ -5874,7 +5904,7 @@ async function refreshVisualTwins() {
   const it = currentItem();
   const strip = $("twinsStrip");
   if (!it || it.type === "video") {
-    $("twinsRail").classList.remove("show");
+    twinsRail.open = false;
     return;
   }
   $("twinsTitle").textContent = `✨ Visual Twins for "${it.name}"`;
@@ -5958,17 +5988,12 @@ async function refreshVisualTwins() {
 }
 
 function toggleVisualTwins() {
-  const rail = $("twinsRail");
-  const next = !rail.classList.contains("show");
-  rail.classList.toggle("show", next);
-  $("twinsBtn").classList.toggle("active", next);
+  const next = !twinsRail.open;
+  twinsRail.open = next;
   if (next) refreshVisualTwins();
 }
 $("twinsBtn").addEventListener("click", toggleVisualTwins);
-$("closeTwinsBtn").addEventListener("click", () => {
-  $("twinsRail").classList.remove("show");
-  $("twinsBtn").classList.remove("active");
-});
+$("closeTwinsBtn").addEventListener("click", () => { twinsRail.open = false; });
 
 // ============================================================
 // GOOGLE DRIVE CLOUD CONNECT ENGINE (1 TB STORAGE + DATA-SAVER + SYNC)
@@ -6939,7 +6964,7 @@ window.__pvExtraCommands = () => [
   { title: "Find Visual Duplicates (dHash)", sub: "Scan images for exact & near-duplicate clusters", kbd: "", run: openDupFinder },
   { title: "Open Library Analytics Dashboard", sub: "Format breakdown, ratings histogram & top collections", kbd: "", run: openAnalyticsDialog },
   { title: "Toggle Precision Magnifier Loupe", sub: "2.5×–8× glass lens with HEX eyedropper", kbd: "Z", run: () => setLoupeActive(!state.loupe.active) },
-  { title: "Toggle Interactive Crop Studio", sub: "Crop with aspect locks & rule-of-thirds grid", kbd: "", run: () => { if (state.screen === "viewer") { adjustPanel.classList.add("show"); setCropActive(!state.crop.active); } } },
+  { title: "Toggle Interactive Crop Studio", sub: "Crop with aspect locks & rule-of-thirds grid", kbd: "", run: () => { if (state.screen === "viewer") { infoPanel.open = false; adjustPanel.open = true; setCropActive(!state.crop.active); } } },
   { title: "Save Edited Copy (Full-Res JPG)", sub: "Bake presets, straighten, crop & vignette to JPG", kbd: "", run: () => bakeAndExportImage("image/jpeg") },
   { title: "Capture Video Frame Snapshot (PNG)", sub: "Save current video frame at full resolution", kbd: "Shift+S", run: captureVideoFrame },
   { title: "Toggle Video Picture-in-Picture", sub: "Pop video out into floating window", kbd: "P", run: toggleVideoPiP }
@@ -7079,15 +7104,14 @@ window.addEventListener("keydown", (e) => {
     else if (k === "enter") { e.preventDefault(); $("fsBtn").click(); }
     else if (k === "escape") {
       e.preventDefault();
-      if ($("twinsRail").classList.contains("show")) {
-        $("twinsRail").classList.remove("show");
-        $("twinsBtn").classList.remove("active");
+      if (twinsRail.open) {
+        twinsRail.open = false;
       } else if (state.crop.active) setCropActive(false);
       else if (state.loupe.active) setLoupeActive(false);
       else if (state.slideOn) stopSlideshow();
-      else if (infoPanel.classList.contains("show") || adjustPanel.classList.contains("show")) {
-        infoPanel.classList.remove("show");
-        adjustPanel.classList.remove("show");
+      else if (infoPanel.open || adjustPanel.open) {
+        infoPanel.open = false;
+        adjustPanel.open = false;
       } else if (state.cinemaMode) {
         setCinemaMode(false);
       } else {

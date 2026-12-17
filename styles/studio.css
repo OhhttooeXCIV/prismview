@@ -153,7 +153,17 @@ dialog.analytics-dialog {
   margin: 0 auto;
 }
 .twins-rail.show { display: flex; }
-.viewer.cinema .twins-rail { opacity: 0; pointer-events: none; }
+.twins-rail:popover-open {
+  position: fixed;
+  top: auto;
+  width: auto;
+  color: inherit;
+  display: flex;
+}
+@supports (bottom: anchor(--viewer-dock top)) {
+  .twins-rail:popover-open { bottom: calc(anchor(--viewer-dock top, 106px) + 8px); }
+}
+.viewer.cinema .twins-rail { visibility: hidden; }
 .twins-head {
   display: flex;
   align-items: center;
