@@ -226,7 +226,7 @@ describe("Full-Suite Mobile-Emulated E2E (390x844 Touch • 2,500-file library)"
         const topW = topEl ? Math.round(topEl.clientWidth) : W;
         return { doc, body, topW, W, clipped };
       })()`);
-      assert.ok(ov.doc <= 2 && ov.body <= 2, `Horizontal overflow on ${label}: ${JSON.stringify(ov)}`);
+      assert.ok(ov.doc <= 0 && ov.body <= 0, `Horizontal overflow on ${label}: ${JSON.stringify(ov)}`);
       assert.ok(ov.topW <= ov.W + 1, `Top bar blew out viewport on ${label}: ${JSON.stringify(ov)}`);
       assert.deepEqual(ov.clipped, [], `Clipped elements on ${label}: ${JSON.stringify(ov.clipped)}`);
     };
@@ -396,8 +396,20 @@ describe("Full-Suite Mobile-Emulated E2E (390x844 Touch • 2,500-file library)"
     await evalJS(`document.getElementById('adjustBtn').click(); document.getElementById('adjustBtn').click();`);
 
     // Native <dialog> jump-to-index prompt (replaces window.prompt)
+    const target = await evalJS(`(() => {
+      const button = document.getElementById('jumpToItem');
+      const { width, height } = button.getBoundingClientRect();
+      const r = document.getElementById('vSub').getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      return { width, height, x, y, hit: button.contains(document.elementFromPoint(x, y)) };
+    })()`);
+    assert.ok(target.width >= 44 && target.height >= 44 && target.hit, JSON.stringify(target));
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: target.x, y: target.y }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     const jumpCheck = await evalJS(`(async () => {
-      document.getElementById('vSub').click();
+      for (let i = 0; i < 40 && !document.getElementById('appPromptDialog').open; i++) {
+        await new Promise(r => setTimeout(r, 25));
+      }
       const dlg = document.getElementById('appPromptDialog');
       const opened = dlg.open;
       const inp = document.getElementById('appPromptInput');
