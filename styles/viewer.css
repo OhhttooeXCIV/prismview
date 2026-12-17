@@ -160,12 +160,21 @@
   transition: opacity 0.24s ease, transform 0.24s var(--ease-out);
 }
 .v-title-wrap {
-  min-width: 0;
+  min-width: 48px;
+  min-height: 48px;
+  justify-content: center;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
   flex: 1;
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
+.v-title-wrap:enabled { cursor: pointer; }
 .v-title {
   font-size: 13.5px;
   font-weight: 800;

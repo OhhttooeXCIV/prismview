@@ -119,6 +119,7 @@ const mediaWrap = $("mediaWrap");
 const swipePill = $("swipePill");
 const vTitle = $("vTitle");
 const vSub = $("vSub");
+const jumpToItem = $("jumpToItem");
 const filmstrip = $("filmstrip");
 const minimap = $("minimap");
 const minimapImg = $("minimapImg");
@@ -601,7 +602,9 @@ function showScreen(name, useTransition = true) {
     target.focus({ preventScroll: true });
   };
 
-  if (useTransition && document.startViewTransition && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  // A transition snapshot can intercept the first tap on the viewer toolbar.
+  const touchViewer = name === "viewer" && window.matchMedia("(any-pointer: coarse)").matches;
+  if (useTransition && !touchViewer && document.startViewTransition && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
     const vt = document.startViewTransition(applyDom);
     // Resizing or rotating while navigating can skip the animation.
     vt.ready.catch(() => {});
@@ -1848,6 +1851,7 @@ async function renderViewer() {
     viewerStatus.textContent = "No media loaded";
     vTitle.textContent = "No media loaded";
     vSub.textContent = "";
+    jumpToItem.disabled = true;
     return;
   }
 
@@ -2004,6 +2008,7 @@ function updateViewerMeta() {
   if (it.size != null) parts.push(fmtBytes(it.size));
   if (state.rot !== 0) parts.push(`${state.rot}°`);
   vSub.textContent = parts.join("  •  ");
+  jumpToItem.disabled = state.activeList.length < 2;
 }
 
 // ---------- Filmstrip ----------
@@ -2801,7 +2806,7 @@ function toggleVideoPlay() {
 $("vidPlayBtn").addEventListener("click", toggleVideoPlay);
 
 // Jump-to-index by clicking viewer counter
-vSub.addEventListener("click", async (e) => {
+jumpToItem.addEventListener("click", async (e) => {
   e.stopPropagation();
   if (state.activeList.length < 2) return;
   const raw = await nativeDialogs.prompt({

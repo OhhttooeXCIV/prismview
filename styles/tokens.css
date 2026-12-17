@@ -55,6 +55,9 @@ html, body {
   overscroll-behavior: none;
 }
 
+/* Fractional Android viewports can round body.scrollWidth up past innerWidth. */
+body { max-width: round(down, 100%, 1px); }
+
 button, input, select {
   font-family: inherit;
   color: inherit;

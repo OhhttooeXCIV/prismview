@@ -379,10 +379,10 @@
             <span class="hide-sm">Gallery</span>
           </button>
 
-          <div class="v-title-wrap">
-            <div class="v-title" id="vTitle">—</div>
-            <div class="v-sub" id="vSub" title="Click to jump to a specific item number" style="cursor:pointer"></div>
-          </div>
+          <button class="v-title-wrap" id="jumpToItem" type="button" aria-label="Jump to item" aria-describedby="vTitle vSub" aria-haspopup="dialog" title="Jump to item" disabled>
+            <span class="v-title" id="vTitle">—</span>
+            <span class="v-sub" id="vSub"></span>
+          </button>
 
           <div class="v-top-actions">
             <button class="btn icon sm" id="favBtn" type="button" title="Favorite (L)" aria-label="Toggle favorite">
